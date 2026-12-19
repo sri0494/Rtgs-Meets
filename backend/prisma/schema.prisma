@@ -1,0 +1,191 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Role {
+  SUPER_ADMIN
+  ADMIN
+  EMPLOYEE
+}
+
+enum AccountStatus {
+  PENDING_ACTIVATION
+  ACTIVE
+  INACTIVE
+}
+
+enum PermissionKey {
+  SUBMIT_INVITATIONS
+  UPLOAD_PDF
+  UPLOAD_IMAGE
+  UPLOAD_WORD
+  PASTE_TEXT
+  SUBMIT_WHATSAPP
+  SUBMIT_EMAIL
+  BULK_UPLOAD
+  VIEW_OWN_SUBMISSIONS
+  EDIT_SUBMISSIONS
+  DOWNLOAD_REPORTS
+}
+
+enum AuthTokenType {
+  ACTIVATION
+  PASSWORD_RESET
+}
+
+model Department {
+  id          String   @id @default(uuid())
+  code        String   @unique
+  name        String   @unique
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  employees   Employee[]
+  permissions DepartmentPermission[]
+
+  @@map("departments")
+}
+
+model Employee {
+  id              String        @id @default(uuid())
+  employeeCode    String        @unique
+  name            String
+  designation     String
+  section         String?
+  departmentId    String
+  email           String        @unique // stored lower-case (enforced in service layer)
+  mobile          String?       @unique
+  username        String        @unique // stored lower-case
+  passwordHash    String?
+  role            Role          @default(EMPLOYEE)
+  status          AccountStatus @default(PENDING_ACTIVATION)
+  loginEnabled    Boolean       @default(true)
+  reportsToId     String?
+  lastLoginAt     DateTime?
+  failedLoginCount Int          @default(0)
+  lockedUntil     DateTime?
+  tokenVersion    Int           @default(0) // bump to invalidate all access tokens immediately
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  department      Department    @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  reportsTo       Employee?     @relation("Reporting", fields: [reportsToId], references: [id], onDelete: SetNull)
+  reports         Employee[]    @relation("Reporting")
+
+  permissions     EmployeePermission[] @relation("GrantedTo")
+  grantsMade      EmployeePermission[] @relation("GrantedBy")
+  deptGrantsMade  DepartmentPermission[]
+  sessions        RefreshSession[]
+  authTokens      AuthToken[]
+
+  @@index([departmentId])
+  @@index([reportsToId])
+  @@index([role, status])
+  @@map("employees")
+}
+
+/// Explicit per-employee override. Absence of a row means "fall through to department, then deny".
+model EmployeePermission {
+  id          String        @id @default(uuid())
+  employeeId  String
+  permission  PermissionKey
+  allowed     Boolean
+  startsAt    DateTime?
+  expiresAt   DateTime?
+  grantedById String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  employee    Employee      @relation("GrantedTo", fields: [employeeId], references: [id], onDelete: Cascade)
+  grantedBy   Employee?     @relation("GrantedBy", fields: [grantedById], references: [id], onDelete: SetNull)
+
+  @@unique([employeeId, permission])
+  @@map("employee_permissions")
+}
+
+/// Department-wide default, overridden by an active EmployeePermission row.
+model DepartmentPermission {
+  id           String        @id @default(uuid())
+  departmentId String
+  permission   PermissionKey
+  allowed      Boolean
+  startsAt     DateTime?
+  expiresAt    DateTime?
+  grantedById  String?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  department   Department    @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+  grantedBy    Employee?      @relation(fields: [grantedById], references: [id], onDelete: SetNull)
+
+  @@unique([departmentId, permission])
+  @@map("department_permissions")
+}
+
+model PermissionTemplate {
+  id          String          @id @default(uuid())
+  name        String          @unique
+  description String?
+  permissions PermissionKey[]
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  @@map("permission_templates")
+}
+
+model RefreshSession {
+  id         String    @id @default(uuid())
+  employeeId String
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  userAgent  String?
+  ip         String?
+  createdAt  DateTime  @default(now())
+
+  employee   Employee  @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId, revokedAt])
+  @@map("refresh_sessions")
+}
+
+model AuthToken {
+  id         String        @id @default(uuid())
+  employeeId String
+  type       AuthTokenType
+  tokenHash  String        @unique
+  expiresAt  DateTime
+  usedAt     DateTime?
+  createdAt  DateTime      @default(now())
+
+  employee   Employee      @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId, type])
+  @@map("auth_tokens")
+}
+
+/// Append-only. Deliberately no FKs so history survives employee deletion.
+model AuditLog {
+  id        String   @id @default(uuid())
+  actorId   String?
+  actorName String
+  action    String
+  entity    String
+  entityId  String?
+  changes   Json?
+  ip        String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([entity, entityId])
+  @@index([actorId])
+  @@index([action])
+  @@map("audit_logs")
+}
