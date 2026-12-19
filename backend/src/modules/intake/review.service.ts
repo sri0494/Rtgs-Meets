@@ -58,7 +58,7 @@ export async function applyReview(actor: AuthContext, intake: IntakeRef, input: 
 
     const m = meeting
       ? Object.keys(data).length ? await tx.meeting.update({ where: { id: meeting.id }, data }) : meeting
-      : await tx.meeting.create({ data: { intakeId: intake.id, ...(data as Prisma.MeetingUncheckedCreateInput) } });
+      await tx.meeting.create({ data: { ...(data as Prisma.MeetingUncheckedCreateInput), intakeId: intake.id } });
 
     if (input.participants) {
       await tx.participant.deleteMany({ where: { meetingId: m.id } });

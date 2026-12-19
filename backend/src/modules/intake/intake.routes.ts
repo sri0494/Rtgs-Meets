@@ -189,7 +189,7 @@ router.post('/:id/duplicates/:dupId/resolve', requireRole('SUPER_ADMIN', 'ADMIN'
   await prisma.$transaction(async (tx) => {
     await tx.duplicateRecord.update({ where: { id: dupId }, data: { resolution: DuplicateResolution[resolution], resolvedById: actor.id, resolvedAt: new Date() } });
     let toStatus = intake.status;
-    if (resolution === 'MARKED_DUPLICATE' && [IntakeStatus.PENDING_VERIFICATION, IntakeStatus.CORRECTION_REQUIRED, IntakeStatus.SUBMITTED].includes(intake.status)) toStatus = IntakeStatus.DUPLICATE;
+    if (resolution === 'MARKED_DUPLICATE' && ([IntakeStatus.PENDING_VERIFICATION, IntakeStatus.CORRECTION_REQUIRED, IntakeStatus.SUBMITTED] as IntakeStatus[]).includes(intake.status)) toStatus = IntakeStatus.DUPLICATE;
     if (resolution === 'KEPT_SEPARATE' && intake.status === IntakeStatus.DUPLICATE) toStatus = IntakeStatus.SUBMITTED; // goes through extraction like a normal submission
     if (toStatus !== intake.status) await tx.intake.update({ where: { id }, data: { status: toStatus } });
     await tx.verificationHistory.create({ data: { intakeId: id, actorId: actor.id, actorName: actor.name, action: `DUPLICATE_${resolution}`, fromStatus: intake.status, toStatus, note: `Matched ${dup.matchedIntakeId}` } });
