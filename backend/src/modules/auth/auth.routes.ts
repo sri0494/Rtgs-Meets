@@ -64,6 +64,14 @@ router.get('/me', authenticate, async (req, res) => {
   res.json(await auth.getMe(requireAuth(req).id));
 });
 
+const changeSchema = z.object({ currentPassword: z.string().min(1).max(128), newPassword: passwordSchema });
+router.post('/change-password', authenticate, limiter(10), async (req, res) => {
+  const body = changeSchema.parse(req.body);
+  await auth.changePassword(requireAuth(req).id, body.currentPassword, body.newPassword, clientCtx(req));
+  res.clearCookie(COOKIE, { path: '/api/auth' });
+  res.json({ message: 'Password changed. Please sign in again.' });
+});
+
 router.post('/forgot-password', limiter(5), async (req, res) => {
   const { email } = forgotSchema.parse(req.body);
   await auth.requestPasswordReset(email, clientCtx(req));

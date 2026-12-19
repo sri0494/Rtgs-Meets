@@ -10,7 +10,6 @@ import { PERMISSION_LABELS } from './permission.constants';
 import { ALL_PERMISSIONS, getEffectivePermissions } from './permission.service';
 
 const router = Router();
-router.use(authenticate);
 
 const idParam = z.object({ id: z.string().uuid() });
 
@@ -55,11 +54,94 @@ const snapshot = (rows: readonly EmployeePermission[]) =>
     .map((r) => ({ permission: r.permission, allowed: r.allowed, startsAt: r.startsAt?.toISOString() ?? null, expiresAt: r.expiresAt?.toISOString() ?? null }))
     .sort((a, b) => a.permission.localeCompare(b.permission));
 
-router.get('/permissions', requireRole('SUPER_ADMIN', 'ADMIN'), (_req, res) => {
+router.get('/permissions', authenticate, requireRole('SUPER_ADMIN', 'ADMIN'), (_req, res) => {
   res.json({ permissions: ALL_PERMISSIONS.map((key) => ({ key, label: PERMISSION_LABELS[key] })) });
 });
 
-router.get('/permissions/audit', requireRole('SUPER_ADMIN', 'ADMIN'), async (req, res) => {
+const idList = z.array(z.string().uuid()).min(1).max(500);
+const bulkSchema = z
+  .object({
+    employeeIds: idList.optional(),
+    departmentId: z.string().uuid().optional(),
+    templateId: z.string().uuid().optional(),
+    grants: z.array(grantSchema).min(1).max(ALL_PERMISSIONS.length).optional(),
+    startsAt: z.coerce.date().nullish(),
+    expiresAt: z.coerce.date().nullish(),
+  })
+  .strict()
+  .refine((b) => Number(!!b.employeeIds) + Number(!!b.departmentId) === 1, { message: 'Provide exactly one of employeeIds or departmentId' })
+  .refine((b) => Number(!!b.templateId) + Number(!!b.grants) === 1, { message: 'Provide exactly one of templateId or grants' })
+  .refine((b) => !b.startsAt || !b.expiresAt || b.expiresAt > b.startsAt, { message: 'expiresAt must be after startsAt' });
+
+router.get('/permissions/templates', authenticate, requireRole('SUPER_ADMIN', 'ADMIN'), async (_req, res) => {
+  res.json({ items: await prisma.permissionTemplate.findMany({ orderBy: { name: 'asc' } }) });
+});
+
+router.post('/permissions/templates', authenticate, requireRole('SUPER_ADMIN'), async (req, res) => {
+  const body = z
+    .object({ name: z.string().trim().min(2).max(100), description: z.string().trim().max(300).optional(), permissions: z.array(z.nativeEnum(PermissionKey)).min(1).max(ALL_PERMISSIONS.length) })
+    .strict()
+    .parse(req.body);
+  res.status(201).json(await prisma.permissionTemplate.create({ data: { ...body, permissions: [...new Set(body.permissions)] } }));
+});
+
+/** Apply a template or explicit grants to many employees, or to a whole department (Super Admin only). */
+router.post('/permissions/bulk-assign', authenticate, requireRole('SUPER_ADMIN', 'ADMIN'), async (req, res) => {
+  const body = bulkSchema.parse(req.body);
+  const actor = requireAuth(req);
+  const window = { startsAt: body.startsAt ?? null, expiresAt: body.expiresAt ?? null };
+
+  let grants: { permission: PermissionKey; allowed: boolean; startsAt: Date | null; expiresAt: Date | null }[];
+  if (body.templateId) {
+    const t = await prisma.permissionTemplate.findUnique({ where: { id: body.templateId } });
+    if (!t) throw new AppError(404, 'NOT_FOUND', 'Template not found.');
+    grants = t.permissions.map((permission) => ({ permission, allowed: true, ...window }));
+  } else {
+    grants = (body.grants ?? []).map((g) => ({ permission: g.permission, allowed: g.allowed, startsAt: g.startsAt ?? window.startsAt, expiresAt: g.expiresAt ?? window.expiresAt }));
+  }
+  const grantedById = actor.id;
+
+  if (body.departmentId) {
+    if (actor.role !== 'SUPER_ADMIN') throw new AppError(403, 'FORBIDDEN', 'Only a Super Admin can change department-wide access.');
+    if (!(await prisma.department.findUnique({ where: { id: body.departmentId }, select: { id: true } }))) throw new AppError(404, 'NOT_FOUND', 'Department not found.');
+    const departmentId = body.departmentId;
+    await prisma.$transaction(async (tx) => {
+      for (const g of grants) {
+        await tx.departmentPermission.upsert({
+          where: { departmentId_permission: { departmentId, permission: g.permission } },
+          create: { departmentId, ...g, grantedById },
+          update: { allowed: g.allowed, startsAt: g.startsAt, expiresAt: g.expiresAt, grantedById },
+        });
+      }
+      await writeAudit(tx, { actor, action: 'PERMISSIONS_UPDATED', entity: 'Department', entityId: departmentId, changes: { grants: grants.map((g) => ({ permission: g.permission, allowed: g.allowed, startsAt: g.startsAt?.toISOString() ?? null, expiresAt: g.expiresAt?.toISOString() ?? null })) }, ip: clientCtx(req).ip });
+    });
+    res.json({ applied: grants.length, target: 'department' });
+    return;
+  }
+
+  const ids = [...new Set(body.employeeIds ?? [])];
+  const targets = await prisma.employee.findMany({ where: { id: { in: ids } }, select: { id: true, role: true, reportsToId: true } });
+  if (targets.length !== ids.length) throw new AppError(404, 'NOT_FOUND', 'One or more employees were not found.');
+  for (const t of targets) {
+    if (t.role === 'SUPER_ADMIN') throw new AppError(400, 'INVALID_TARGET', 'Super Admin permissions are implicit.');
+    if (!canManage(actor, { ...t } as Target)) throw new AppError(403, 'FORBIDDEN', 'You do not manage one or more of these employees.');
+  }
+  await prisma.$transaction(async (tx) => {
+    for (const t of targets) {
+      for (const g of grants) {
+        await tx.employeePermission.upsert({
+          where: { employeeId_permission: { employeeId: t.id, permission: g.permission } },
+          create: { employeeId: t.id, ...g, grantedById },
+          update: { allowed: g.allowed, startsAt: g.startsAt, expiresAt: g.expiresAt, grantedById },
+        });
+      }
+      await writeAudit(tx, { actor, action: 'PERMISSIONS_UPDATED', entity: 'Employee', entityId: t.id, changes: { bulk: true, grants: grants.map((g) => ({ permission: g.permission, allowed: g.allowed, startsAt: g.startsAt?.toISOString() ?? null, expiresAt: g.expiresAt?.toISOString() ?? null })) }, ip: clientCtx(req).ip });
+    }
+  });
+  res.json({ applied: grants.length, employees: targets.length, target: 'employees' });
+});
+
+router.get('/permissions/audit', authenticate, requireRole('SUPER_ADMIN', 'ADMIN'), async (req, res) => {
   const q = z
     .object({ employeeId: z.string().uuid().optional(), limit: z.coerce.number().int().min(1).max(200).default(50), cursor: z.string().uuid().optional() })
     .parse(req.query);
@@ -78,7 +160,7 @@ router.get('/permissions/audit', requireRole('SUPER_ADMIN', 'ADMIN'), async (req
   res.json({ items: page, nextCursor: rows.length > q.limit ? page[page.length - 1]?.id ?? null : null });
 });
 
-router.get('/employees/:id/permissions', async (req, res) => {
+router.get('/employees/:id/permissions', authenticate, async (req, res) => {
   const { id } = idParam.parse(req.params);
   const actor = requireAuth(req);
   const target = await loadTarget(id);
@@ -91,7 +173,7 @@ router.get('/employees/:id/permissions', async (req, res) => {
   });
 });
 
-router.put('/employees/:id/permissions', requireRole('SUPER_ADMIN', 'ADMIN'), async (req, res) => {
+router.put('/employees/:id/permissions', authenticate, requireRole('SUPER_ADMIN', 'ADMIN'), async (req, res) => {
   const { id } = idParam.parse(req.params);
   const body = putSchema.parse(req.body);
   const actor = requireAuth(req);

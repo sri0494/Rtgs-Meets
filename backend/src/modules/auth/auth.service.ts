@@ -226,3 +226,16 @@ export async function completePasswordSetup(token: string, newPassword: string, 
     });
   });
 }
+
+export async function changePassword(employeeId: string, currentPassword: string, newPassword: string, ctx: Ctx): Promise<void> {
+  const emp = await prisma.employee.findUniqueOrThrow({ where: { id: employeeId } });
+  if (!emp.passwordHash || !(await verifyPassword(emp.passwordHash, currentPassword))) {
+    throw new AppError(400, 'INVALID_CURRENT_PASSWORD', 'Current password is incorrect.');
+  }
+  const passwordHash = await hashPassword(newPassword);
+  await prisma.$transaction(async (tx) => {
+    await tx.employee.update({ where: { id: emp.id }, data: { passwordHash, tokenVersion: { increment: 1 } } });
+    await tx.refreshSession.updateMany({ where: { employeeId: emp.id, revokedAt: null }, data: { revokedAt: new Date() } });
+    await writeAudit(tx, { actor: { id: emp.id, name: emp.name }, action: 'PASSWORD_CHANGED', entity: 'Employee', entityId: emp.id, ip: ctx.ip });
+  });
+}

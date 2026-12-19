@@ -1,33 +1,24 @@
-# RTGS Backend, Phase 1 (database, auth, RBAC, permissions)
+# RTGS backend (Phases 1-6)
 
-## Setup
 ```bash
-cd backend
-cp .env.example .env        # fill DATABASE_URL, DIRECT_URL, JWT_ACCESS_SECRET, SEED_* values
+cp .env.example .env     # DATABASE_URL, DIRECT_URL, JWT_ACCESS_SECRET, SEED_*; S3_* and GEMINI_API_KEY for intake/AI
 npm install
-npx prisma migrate dev --name init   # generates + applies the initial migration (commit prisma/migrations)
-npm run db:seed             # creates the Super Admin from SEED_* (no default password exists)
-npm run dev
+npx prisma migrate deploy   # applies the committed migrations
+npm run db:seed             # creates the Super Admin (no default password exists)
+npm run dev                 # API on :4000 (run `npm run dev` in ../web for the UI on :5173)
 npm test
 ```
-Production: `npm run build && npm run db:deploy && npm start`.
 
-## API (Phase 1)
-| Method | Path | Access | Notes |
-|---|---|---|---|
-| POST | /api/auth/login | public | `{identifier, password}`; header `X-Client-Type: mobile` returns refresh token in body, else httpOnly cookie |
-| POST | /api/auth/refresh | cookie / mobile body | rotates refresh token, reuse revokes all sessions |
-| POST | /api/auth/logout | cookie / mobile body | revokes session |
-| GET | /api/auth/me | authenticated | user + effective permissions |
-| POST | /api/auth/forgot-password | public | always 202 |
-| POST | /api/auth/reset-password | public | `{token, newPassword}`; also completes account activation |
-| GET | /api/permissions | Super Admin, Admin | permission catalogue (EN/TE labels) |
-| GET | /api/employees/:id/permissions | self or manager | explicit overrides + effective result |
-| PUT | /api/employees/:id/permissions | Super Admin, Admin (own reports) | full replace of overrides; `loginEnabled` revokes sessions instantly |
-| GET | /api/permissions/audit | Super Admin, Admin | permission-change history (cursor paginated) |
-| GET | /api/health | public | DB ping |
+## API summary (all under /api, JSON errors `{error:{code,message,details?}}`)
+| Area | Endpoints |
+|---|---|
+| Auth | POST auth/login, refresh, logout, forgot-password, reset-password, change-password; GET auth/me |
+| Departments | GET/POST departments, PATCH departments/:id |
+| Employees | GET/POST employees; GET/PUT employees/:id; PATCH employees/:id/status; POST employees/:id/reset-password, resend-activation; POST employees/import?mode=preview\|commit&allowPartial; GET employees/import-template, import-errors?batchId |
+| Permissions | GET permissions, permissions/templates, permissions/audit; POST permissions/templates, permissions/bulk-assign; GET/PUT employees/:id/permissions |
+| Intake | POST intake/text, upload, bulk-upload; GET intake, intake/:id, intake/:id/file; POST intake/:id/extract, approve, reject, request-correction, duplicates/:dupId/resolve; PUT intake/:id/review |
+| Registers | GET meetings, meetings/:id, participants, participants/:id |
+| Reports | GET reports/meetings.xlsx, participants.xlsx, employees.xlsx, submissions.xlsx, departments.xlsx, periodic.xlsx (`format=csv`, `from`, `to`, `status`, `departmentId`) |
+| Other | GET dashboard, audit-logs (Super Admin), health |
 
-Errors: `{ "error": { "code", "message", "details?" } }`.
-
-## Needs credentials / external setup
-NeonDB project (pooled + direct URLs), SMTP account for activation/reset mail. Later phases: Gemini API key, Google Vision, S3 bucket, Meta WhatsApp Business approval, inbound-email provider.
+Workflow: SUBMITTED -> PROCESSING -> PENDING_VERIFICATION -> APPROVED / REJECTED / CORRECTION_REQUIRED; exact duplicates enter as DUPLICATE.

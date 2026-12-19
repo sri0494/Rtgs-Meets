@@ -49,6 +49,7 @@ model Department {
 
   employees   Employee[]
   permissions DepartmentPermission[]
+  intakes     Intake[]
 
   @@map("departments")
 }
@@ -84,6 +85,9 @@ model Employee {
   deptGrantsMade  DepartmentPermission[]
   sessions        RefreshSession[]
   authTokens      AuthToken[]
+  submissions     Intake[]       @relation("Submitter")
+  reviewed        Intake[]       @relation("Reviewer")
+  importBatches   ImportBatch[]
 
   @@index([departmentId])
   @@index([reportsToId])
@@ -188,4 +192,183 @@ model AuditLog {
   @@index([actorId])
   @@index([action])
   @@map("audit_logs")
+}
+
+enum IntakeStatus {
+  SUBMITTED
+  PROCESSING
+  PENDING_VERIFICATION
+  CORRECTION_REQUIRED
+  APPROVED
+  REJECTED
+  DUPLICATE
+}
+
+enum IntakeChannel {
+  WEB_UPLOAD
+  TEXT
+  WHATSAPP
+  EMAIL
+}
+
+enum MeetingMode {
+  PHYSICAL
+  VIRTUAL
+  HYBRID
+}
+
+enum DuplicateKind {
+  EXACT_FILE
+  EXACT_TEXT
+  SIMILAR
+}
+
+enum DuplicateResolution {
+  PENDING
+  MARKED_DUPLICATE
+  KEPT_SEPARATE
+}
+
+/// One submitted invitation (file or pasted text) and its workflow state.
+model Intake {
+  id              String        @id @default(uuid())
+  seq             Int           @unique @default(autoincrement())
+  submittedById   String
+  departmentId    String
+  channel         IntakeChannel
+  status          IntakeStatus  @default(SUBMITTED)
+  fileKey         String?
+  fileName        String?
+  mimeType        String?
+  fileSize        Int?
+  fileHash        String?
+  rawText         String?
+  textFingerprint String?
+  extractionError String?
+  extractedAt     DateTime?
+  reviewNote      String?
+  reviewedById    String?
+  reviewedAt      DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  submittedBy  Employee   @relation("Submitter", fields: [submittedById], references: [id], onDelete: Restrict)
+  reviewedBy   Employee?  @relation("Reviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  department   Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  meeting      Meeting?
+  history      VerificationHistory[]
+  duplicates   DuplicateRecord[] @relation("DupOf")
+  duplicatedBy DuplicateRecord[] @relation("DupMatched")
+
+  @@index([submittedById, status])
+  @@index([status, createdAt])
+  @@index([departmentId])
+  @@index([fileHash])
+  @@index([textFingerprint])
+  @@map("intakes")
+}
+
+model Meeting {
+  id                String       @id @default(uuid())
+  seq               Int          @unique @default(autoincrement())
+  intakeId          String       @unique
+  title             String?
+  agenda            String?
+  meetingDate       DateTime?    @db.Date
+  startTime         String?
+  endTime           String?
+  venue             String?
+  location          String?
+  organizer         String?
+  issuingDepartment String?
+  issuingOfficer    String?
+  referenceNumber   String?
+  issueDate         DateTime?    @db.Date
+  mode              MeetingMode?
+  vcLink            String?
+  language          String?
+  originalText      String?
+  confidence        Json?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  intake       Intake        @relation(fields: [intakeId], references: [id], onDelete: Cascade)
+  participants Participant[]
+
+  @@index([meetingDate])
+  @@map("meetings")
+}
+
+/// One row per (meeting, attendee); the same person in two meetings is two rows.
+model Participant {
+  id                 String  @id @default(uuid())
+  meetingId          String
+  serialNo           Int?
+  name               String
+  designation        String?
+  department         String?
+  organization       String?
+  mobile             String?
+  email              String?
+  attendanceCategory String?
+  roleInMeeting      String?
+
+  meeting Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  @@index([meetingId])
+  @@index([name])
+  @@index([mobile])
+  @@map("participants")
+}
+
+model VerificationHistory {
+  id         String        @id @default(uuid())
+  intakeId   String
+  actorId    String?
+  actorName  String
+  action     String
+  fromStatus IntakeStatus?
+  toStatus   IntakeStatus
+  note       String?
+  changes    Json?
+  createdAt  DateTime      @default(now())
+
+  intake Intake @relation(fields: [intakeId], references: [id], onDelete: Cascade)
+
+  @@index([intakeId, createdAt])
+  @@map("verification_history")
+}
+
+model DuplicateRecord {
+  id              String              @id @default(uuid())
+  intakeId        String
+  matchedIntakeId String
+  kind            DuplicateKind
+  score           Float
+  resolution      DuplicateResolution @default(PENDING)
+  resolvedById    String?
+  resolvedAt      DateTime?
+  createdAt       DateTime            @default(now())
+
+  intake        Intake @relation("DupOf", fields: [intakeId], references: [id], onDelete: Cascade)
+  matchedIntake Intake @relation("DupMatched", fields: [matchedIntakeId], references: [id], onDelete: Cascade)
+
+  @@unique([intakeId, matchedIntakeId])
+  @@map("duplicate_records")
+}
+
+model ImportBatch {
+  id           String   @id @default(uuid())
+  uploadedById String
+  fileName     String
+  total        Int
+  imported     Int
+  rejected     Int
+  errors       Json
+  createdAt    DateTime @default(now())
+
+  uploadedBy Employee @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
+
+  @@index([uploadedById, createdAt])
+  @@map("import_batches")
 }
