@@ -45,3 +45,11 @@ services:
         sync: false
       - key: GEMINI_MODEL
         value: gemini-2.5-flash
+      - key: SEED_SUPERADMIN_EMAIL
+        sync: false
+      - key: SEED_SUPERADMIN_NAME
+        sync: false
+      - key: SEED_SUPERADMIN_USERNAME
+        sync: false
+      - key: SEED_SUPERADMIN_PASSWORD
+        sync: false

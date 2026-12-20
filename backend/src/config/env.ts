@@ -26,6 +26,10 @@ const schema = z
     GEMINI_API_KEY: z.string().optional(),
     GEMINI_MODEL: z.string().default('gemini-2.5-flash'),
     WEB_DIST: z.string().optional(),
+    SEED_SUPERADMIN_EMAIL: z.string().email().optional(),
+    SEED_SUPERADMIN_NAME: z.string().min(2).optional(),
+    SEED_SUPERADMIN_USERNAME: z.string().min(3).optional(),
+    SEED_SUPERADMIN_PASSWORD: z.string().optional(),
   })
   .superRefine((v, ctx) => {
     if (v.NODE_ENV === 'production' && (!v.SMTP_HOST || !v.SMTP_FROM)) {

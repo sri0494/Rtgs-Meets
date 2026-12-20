@@ -12,7 +12,7 @@ import { getObjectStream } from '../../lib/storage';
 import { authenticate, requirePermission, requireRole } from '../../middleware/auth';
 import { writeAudit } from '../audit/audit.service';
 import { assertPermission } from '../permissions/permission.service';
-import { runExtraction } from './extraction.service';
+import { runExtraction, scheduleExtraction } from './extraction.service';
 import { detectFile, MAX_BULK_FILES, MAX_FILE_BYTES, REQUIRED_PERMISSION, sanitizeFileName } from './file-validation';
 import { createIntake, meetingCode, submissionCode } from './intake.service';
 import { applyReview, decide, reviewSchema } from './review.service';
@@ -197,7 +197,7 @@ router.post('/:id/duplicates/:dupId/resolve', requireRole('SUPER_ADMIN', 'ADMIN'
   });
 
   const after = await prisma.intake.findUniqueOrThrow({ where: { id }, select: { status: true, meeting: { select: { id: true } } } });
-  if (after.status === IntakeStatus.SUBMITTED && !after.meeting) void runExtraction(id);
+  if (after.status === IntakeStatus.SUBMITTED && !after.meeting) scheduleExtraction(id);
   res.json({ ok: true, status: after.status });
 });
 
