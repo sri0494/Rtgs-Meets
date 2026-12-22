@@ -2,133 +2,99 @@ import mammoth from 'mammoth';
 import { z } from 'zod';
 import { env } from '../../config/env';
 import { AppError } from '../../lib/errors';
+import { logger } from '../../lib/logger';
+import { spreadsheetToText } from './file-text';
 
 const text = z.string().nullish().catch(null).transform((v) => (v?.trim() ? v.trim() : null));
-const isoDate = z
-  .string()
-  .nullish()
-  .catch(null)
-  .transform((v) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) ? v : null));
-const hhmm = z
-  .string()
-  .nullish()
-  .catch(null)
-  .transform((v) => (v && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : null));
-const mode = z.enum(['PHYSICAL', 'VIRTUAL', 'HYBRID']).nullish().catch(null).transform((v) => v ?? null);
-
-const resultSchema = z.object({
-  meeting: z.object({
-    title: text, agenda: text, meetingDate: isoDate, startTime: hhmm, endTime: hhmm, venue: text, location: text,
-    organizer: text, issuingDepartment: text, issuingOfficer: text, referenceNumber: text, issueDate: isoDate,
-    mode, vcLink: text, language: text, originalText: text,
-  }),
-  attendees: z
-    .array(
-      z.object({
-        serialNo: z.number().int().nullish().catch(null).transform((v) => v ?? null),
-        name: text, designation: text, department: text, organization: text, mobile: text, email: text,
-        attendanceCategory: text, roleInMeeting: text,
-      }),
-    )
-    .catch([]),
-  fieldConfidence: z.array(z.object({ field: z.string(), confidence: z.number().min(0).max(1) })).catch([]),
-  uncertainFields: z.array(z.string()).catch([]),
+const attendeeSchema = z.object({
+  serialNo: z.number().int().nullish().catch(null).transform((v) => v ?? null),
+  name: text, designation: text, department: text, organization: text, mobile: text, email: text, attendanceCategory: text, roleInMeeting: text,
 });
+const resultSchema = z.object({ attendees: z.array(attendeeSchema).catch([]) });
 
-export type ExtractionResult = Omit<z.infer<typeof resultSchema>, 'attendees'> & {
-  attendees: (Omit<z.infer<typeof resultSchema>['attendees'][number], 'name'> & { name: string })[];
-};
+export interface Attendee {
+  serialNo: number | null; name: string; designation: string | null; department: string | null; organization: string | null;
+  mobile: string | null; email: string | null; attendanceCategory: string | null; roleInMeeting: string | null;
+}
+export type Source = { kind: 'file'; data: Buffer; mime: string } | { kind: 'text'; text: string };
 
 const S = { type: 'STRING', nullable: true } as const;
 const RESPONSE_SCHEMA = {
   type: 'OBJECT',
   properties: {
-    meeting: {
-      type: 'OBJECT',
-      properties: {
-        title: S, agenda: S, meetingDate: S, startTime: S, endTime: S, venue: S, location: S, organizer: S,
-        issuingDepartment: S, issuingOfficer: S, referenceNumber: S, issueDate: S,
-        mode: { type: 'STRING', nullable: true, enum: ['PHYSICAL', 'VIRTUAL', 'HYBRID'] },
-        vcLink: S, language: S, originalText: S,
-      },
-    },
     attendees: {
       type: 'ARRAY',
       items: {
         type: 'OBJECT',
-        properties: {
-          serialNo: { type: 'INTEGER', nullable: true }, name: S, designation: S, department: S, organization: S,
-          mobile: S, email: S, attendanceCategory: S, roleInMeeting: S,
-        },
+        properties: { serialNo: { type: 'INTEGER', nullable: true }, name: S, designation: S, department: S, organization: S, mobile: S, email: S, attendanceCategory: S, roleInMeeting: S },
       },
     },
-    fieldConfidence: { type: 'ARRAY', items: { type: 'OBJECT', properties: { field: { type: 'STRING' }, confidence: { type: 'NUMBER' } } } },
-    uncertainFields: { type: 'ARRAY', items: { type: 'STRING' } },
   },
-  required: ['meeting', 'attendees'],
+  required: ['attendees'],
 };
 
-const PROMPT = `You extract structured data from official meeting invitations of the Government of Andhra Pradesh. The invitation may be in Telugu, English or both, and may be a scan, photo or screenshot.
+const PROMPT = `You read attendee / participant lists from Government of Andhra Pradesh documents. The document may be in Telugu, English or both, and may be a scan, photo, screenshot, table, spreadsheet or plain text.
 
 Rules:
-- Return ONLY data present in the document. Never guess or invent. If a field is absent or unreadable, use null.
-- Preserve names, designations, departments and the venue exactly as written, in their ORIGINAL script. Do NOT translate or transliterate them.
-- Copy phone numbers, reference numbers and e-mail addresses character for character.
-- meetingDate and issueDate: ISO yyyy-mm-dd. Indian dates are day-first (05/03/2026 = 5 March 2026). If the year is missing use null.
-- startTime and endTime: 24-hour HH:MM. null if not stated.
-- mode: PHYSICAL, VIRTUAL or HYBRID, only if stated or clearly implied by a VC link; otherwise null.
-- attendees: ONE object per person, in document order, never combine several people in one object. serialNo is the number printed beside the person, else null. If the invitation names only a group or designation (e.g. "All District Collectors") and no individuals, return an empty attendees array.
-- originalText: the full text of the invitation as read.
-- fieldConfidence: for each meeting field you filled, a confidence from 0 to 1. uncertainFields: names of fields you are unsure about.`;
+- Extract every person who is listed as an attendee, invitee or participant. ONE object per person, in document order. Never merge several people into one object.
+- Return only what is written. Never guess or invent. Use null for anything absent or unreadable.
+- Keep names, designations, departments and organizations exactly as written, in their ORIGINAL script. Do NOT translate or transliterate.
+- Copy phone numbers and e-mail addresses character for character.
+- serialNo is the number printed beside the person, otherwise null.
+- attendanceCategory and roleInMeeting only if the document states them (for example "Special invitee", "Chairperson").
+- If the document names only a group or a designation and no individuals, return an empty attendees array.
+- Ignore meeting titles, dates, venues and other non-attendee text.`;
 
-interface Input {
-  text?: string;
-  file?: { data: Buffer; mime: string };
+async function toParts(src: Source): Promise<unknown[]> {
+  const parts: unknown[] = [{ text: PROMPT }];
+  if (src.kind === 'text') return [...parts, { text: `DOCUMENT TEXT:\n${src.text}` }];
+  if (src.mime.includes('wordprocessingml')) {
+    let value = '';
+    try {
+      value = (await mammoth.extractRawText({ buffer: src.data })).value;
+    } catch {
+      throw new AppError(422, 'UNREADABLE_FILE', 'The Word document could not be opened. It may be corrupt or password-protected.');
+    }
+    if (!value.trim()) throw new AppError(422, 'EMPTY_DOCUMENT', 'The Word document contains no readable text.');
+    return [...parts, { text: `DOCUMENT TEXT:\n${value}` }];
+  }
+  if (src.mime.includes('spreadsheetml') || src.mime === 'text/csv') return [...parts, { text: `SPREADSHEET CONTENT:\n${await spreadsheetToText(src.data, src.mime)}` }];
+  // PDF (text-based or scanned) and images are read natively by Gemini, including Telugu script.
+  return [...parts, { inlineData: { mimeType: src.mime, data: src.data.toString('base64') } }];
 }
 
-export async function extractInvitation(input: Input): Promise<ExtractionResult> {
-  if (!env.GEMINI_API_KEY) throw new AppError(503, 'AI_NOT_CONFIGURED', 'AI extraction is not configured (GEMINI_API_KEY).');
+export async function extractAttendees(src: Source): Promise<Attendee[]> {
+  if (!env.GEMINI_API_KEY) throw new AppError(503, 'AI_NOT_CONFIGURED', 'AI extraction is not configured on the server (GEMINI_API_KEY).');
+  const parts = await toParts(src);
 
-  const parts: unknown[] = [{ text: PROMPT }];
-  if (input.file) {
-    if (input.file.mime.includes('wordprocessingml')) {
-      const { value } = await mammoth.extractRawText({ buffer: input.file.data });
-      if (!value.trim()) throw new AppError(422, 'EMPTY_DOCUMENT', 'The Word document contains no readable text.');
-      parts.push({ text: `INVITATION TEXT:\n${value}` });
-    } else {
-      parts.push({ inlineData: { mimeType: input.file.mime, data: input.file.data.toString('base64') } });
-    }
+  let res: Response;
+  try {
+    res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(env.GEMINI_MODEL)}:generateContent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
+      body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: RESPONSE_SCHEMA } }),
+      signal: AbortSignal.timeout(120_000),
+    });
+  } catch {
+    throw new AppError(502, 'AI_UNREACHABLE', 'The AI service could not be reached or timed out. Try again.');
   }
-  if (input.text) parts.push({ text: `INVITATION TEXT:\n${input.text}` });
+  if (!res.ok) {
+    logger.error({ status: res.status }, 'Gemini request failed');
+    if (res.status === 400) throw new AppError(502, 'AI_REJECTED', 'The AI service could not read this document (it may be corrupt, password-protected or too large).');
+    if (res.status === 401 || res.status === 403) throw new AppError(502, 'AI_AUTH', 'The AI service rejected the API key. Check GEMINI_API_KEY.');
+    if (res.status === 429) throw new AppError(502, 'AI_RATE_LIMIT', 'The AI quota is exhausted or the service is busy. Try again in a minute.');
+    throw new AppError(502, 'AI_UNAVAILABLE', 'The AI service is temporarily unavailable. Try again later.');
+  }
 
-  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(env.GEMINI_MODEL)}:generateContent`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
-    body: JSON.stringify({
-      contents: [{ role: 'user', parts }],
-      generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: RESPONSE_SCHEMA },
-    }),
-    signal: AbortSignal.timeout(120_000),
-  });
-  if (!res.ok) throw new Error(`Gemini API returned HTTP ${res.status}`);
-
-  const data = (await res.json()) as {
-    candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[];
-    promptFeedback?: { blockReason?: string };
-  };
+  const data = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[]; promptFeedback?: { blockReason?: string } };
   if (data.promptFeedback?.blockReason) throw new AppError(422, 'AI_BLOCKED', 'The AI service declined to process this document.');
   const raw = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('');
-  if (!raw) throw new Error('Gemini returned no content');
-
+  if (!raw) throw new AppError(502, 'AI_EMPTY', 'The AI service returned no result. Try again.');
   let json: unknown;
   try {
     json = JSON.parse(raw);
   } catch {
-    throw new Error('Gemini returned invalid JSON');
+    throw new AppError(502, 'AI_BAD_JSON', 'The AI service returned an unreadable result. Try again.');
   }
-  const parsed = resultSchema.parse(json);
-  return {
-    ...parsed,
-    attendees: parsed.attendees.flatMap((a) => (a.name ? [{ ...a, name: a.name }] : [])),
-  };
+  return resultSchema.parse(json).attendees.flatMap((a) => (a.name ? [{ ...a, name: a.name }] : []));
 }

@@ -27,7 +27,12 @@ export type AuditAction =
   | 'DUPLICATE_IDENTIFIED'
   | 'DUPLICATE_RESOLVED'
   | 'REPORT_DOWNLOADED'
-  | 'DOCUMENT_VIEWED';
+  | 'DOCUMENT_VIEWED'
+  | 'MEETING_CREATED'
+  | 'MEETING_UPDATED'
+  | 'MEETING_STATUS_CHANGED'
+  | 'SUBMISSION_DRAFT_CREATED'
+  | 'SUBMISSION_SUBMITTED';
 
 export type Db = PrismaClient | Prisma.TransactionClient;
 

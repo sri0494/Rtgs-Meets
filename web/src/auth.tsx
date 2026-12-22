@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { api, refreshSession, setAccessToken } from './api';
 
 export type Role = 'SUPER_ADMIN' | 'ADMIN' | 'EMPLOYEE';
-export interface User { id: string; employeeCode: string; name: string; designation: string; email: string; role: Role; departmentId: string }
+export interface User { id: string; employeeCode: string; name: string; designation: string; email: string; role: Role; departmentId: string; departmentName?: string }
 export type Perms = Record<string, boolean>;
 interface Ctx {
   user: User | null; perms: Perms; loading: boolean;

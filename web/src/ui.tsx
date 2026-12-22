@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 
 export const fmtDate = (v: string | null | undefined): string =>
   v ? new Date(v).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '—';
@@ -27,15 +27,22 @@ export const Field = ({ label, children, hint }: { label: string; children: Reac
   </label>
 );
 
-export const Table = ({ head, children, empty }: { head: string[]; children: ReactNode; empty?: boolean }): JSX.Element => (
-  <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-    <table className="min-w-full divide-y divide-slate-200">
-      <thead className="bg-slate-50"><tr>{head.map((h) => <th key={h} className="th">{h}</th>)}</tr></thead>
-      <tbody className="divide-y divide-slate-100">{children}</tbody>
-    </table>
-    {empty && <p className="p-6 text-center text-sm text-slate-500">No records found.</p>}
-  </div>
-);
+export function Table({ head, children, empty }: { head: string[]; children: ReactNode; empty?: boolean }): JSX.Element {
+  const ref = useRef<HTMLTableElement>(null);
+  // Label every cell with its column name so the mobile card layout (CSS .stack) stays readable.
+  useEffect(() => {
+    ref.current?.querySelectorAll('tbody tr').forEach((tr) => tr.querySelectorAll('td').forEach((td, i) => td.setAttribute('data-label', head[i] ?? '')));
+  });
+  return (
+    <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+      <table ref={ref} className="stack min-w-full divide-y divide-slate-200">
+        <thead className="bg-slate-50"><tr>{head.map((h) => <th key={h} className="th">{h}</th>)}</tr></thead>
+        <tbody className="divide-y divide-slate-100">{children}</tbody>
+      </table>
+      {empty && <p className="p-6 text-center text-sm text-slate-500">No records found.</p>}
+    </div>
+  );
+}
 
 export const Pager = ({ page, pageSize, total, onChange }: { page: number; pageSize: number; total: number; onChange: (p: number) => void }): JSX.Element => {
   const pages = Math.max(1, Math.ceil(total / pageSize));
@@ -54,6 +61,6 @@ export const Pager = ({ page, pageSize, total, onChange }: { page: number; pageS
 export const PageTitle = ({ children, actions }: { children: ReactNode; actions?: ReactNode }): JSX.Element => (
   <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
     <h1 className="text-xl font-semibold text-brand-dark">{children}</h1>
-    <div className="no-print flex gap-2">{actions}</div>
+    <div className="no-print flex flex-wrap gap-2">{actions}</div>
   </div>
 );

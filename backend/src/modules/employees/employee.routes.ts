@@ -9,7 +9,8 @@ import { prisma } from '../../lib/prisma';
 import { clientCtx, requireAuth, type AuthContext } from '../../lib/request';
 import { employeeScope } from '../../lib/scope';
 import { authenticate, requireRole } from '../../middleware/auth';
-import { requestPasswordReset } from '../auth/auth.service';
+import { mailOutcome } from '../../lib/mailer';
+import { sendPasswordReset } from '../auth/auth.service';
 import { writeAudit } from '../audit/audit.service';
 import { assertUnique, MOBILE_RE, normalizeMobile, sendActivation } from './employee.service';
 import { IMPORT_HEADERS, runImport } from './import.service';
@@ -56,7 +57,7 @@ const createSchema = z.object({
   email: z.string().trim().toLowerCase().email().max(254),
   mobile: mobile.optional(),
   username: z.string().trim().toLowerCase().min(3).max(60).regex(/^[a-z0-9._@-]+$/, 'Letters, digits and . _ @ - only').optional(),
-  role: z.enum(['ADMIN', 'EMPLOYEE']).default('EMPLOYEE'),
+  role: z.enum(['ADMIN', 'MANAGER', 'EMPLOYEE']).default('EMPLOYEE'),
   reportsToId: z.string().uuid().nullish(),
   permissions: z.array(z.nativeEnum(PermissionKey)).max(20).optional(),
 });
@@ -69,7 +70,7 @@ const updateSchema = z
     departmentId: z.string().uuid(),
     email: z.string().trim().toLowerCase().email().max(254),
     mobile: mobile.nullable(),
-    role: z.enum(['ADMIN', 'EMPLOYEE']),
+    role: z.enum(['ADMIN', 'MANAGER', 'EMPLOYEE']),
     reportsToId: z.string().uuid().nullable(),
   })
   .partial()
@@ -81,18 +82,16 @@ async function loadManaged(actor: AuthContext, id: string) {
   return emp;
 }
 
-/** An Admin can only touch EMPLOYEE accounts that report to them. */
+/** An Admin manages Employee and Manager accounts; only a Super Admin touches Admin accounts. */
 function assertCanModify(actor: AuthContext, target: { id: string; role: Role; reportsToId: string | null }): void {
   if (actor.role === 'SUPER_ADMIN') return;
-  if (target.role !== 'EMPLOYEE' || target.reportsToId !== actor.id) {
-    throw new AppError(403, 'FORBIDDEN', 'You can only manage employees assigned to you.');
-  }
+  if (target.role !== 'EMPLOYEE' && target.role !== 'MANAGER') throw new AppError(403, 'FORBIDDEN', 'Only a Super Admin can manage administrator accounts.');
 }
 
 async function assertAdminRef(id: string | null | undefined): Promise<void> {
   if (!id) return;
   const a = await prisma.employee.findUnique({ where: { id }, select: { role: true } });
-  if (!a || (a.role !== 'ADMIN' && a.role !== 'SUPER_ADMIN')) throw new AppError(400, 'INVALID_REPORTING_ADMIN', 'Reporting administrator must be an Admin or Super Admin.');
+  if (!a || a.role === 'EMPLOYEE') throw new AppError(400, 'INVALID_REPORTING_ADMIN', 'The reporting manager must be a Manager, Admin or Super Admin.');
 }
 
 // ---- import (declared before /:id routes) ----
@@ -169,8 +168,8 @@ router.get('/', async (req, res) => {
 router.post('/', async (req, res) => {
   const body = createSchema.parse(req.body);
   const actor = requireAuth(req);
-  if (actor.role === 'ADMIN' && body.role !== 'EMPLOYEE') throw new AppError(403, 'FORBIDDEN', 'Only a Super Admin can create administrators.');
-  const reportsToId = actor.role === 'ADMIN' ? actor.id : body.reportsToId ?? null;
+  if (actor.role === 'ADMIN' && body.role === 'ADMIN') throw new AppError(403, 'FORBIDDEN', 'Only a Super Admin can create administrators.');
+  const reportsToId = body.reportsToId ?? null;
   await assertAdminRef(reportsToId);
   const dept = await prisma.department.findFirst({ where: { id: body.departmentId, isActive: true }, select: { id: true } });
   if (!dept) throw new AppError(400, 'INVALID_DEPARTMENT', 'Department not found or inactive.');
@@ -202,8 +201,8 @@ router.post('/', async (req, res) => {
     await writeAudit(tx, { actor, action: 'EMPLOYEE_CREATED', entity: 'Employee', entityId: emp.id, changes: { employeeCode: emp.employeeCode, role: emp.role, departmentId: emp.departmentId, permissions: body.permissions ?? [] }, ip: clientCtx(req).ip });
     return emp;
   });
-  await sendActivation(created);
-  res.status(201).json(created);
+  const email = await mailOutcome(() => sendActivation(created));
+  res.status(201).json({ ...created, email });
 });
 
 router.get('/:id', async (req, res) => {
@@ -221,8 +220,8 @@ router.put('/:id', async (req, res) => {
   const actor = requireAuth(req);
   const target = await loadManaged(actor, id);
   assertCanModify(actor, target);
-  if ((patch.role !== undefined || patch.reportsToId !== undefined) && actor.role !== 'SUPER_ADMIN') {
-    throw new AppError(403, 'FORBIDDEN', 'Only a Super Admin can change role or reporting administrator.');
+  if (patch.role !== undefined && actor.role !== 'SUPER_ADMIN') {
+    throw new AppError(403, 'FORBIDDEN', 'Only a Super Admin can change a role.');
   }
   if (target.role === 'SUPER_ADMIN' && actor.role !== 'SUPER_ADMIN') throw new AppError(403, 'FORBIDDEN', 'Not allowed.');
   if (patch.departmentId) {
@@ -264,8 +263,8 @@ router.patch('/:id/status', async (req, res) => {
     await writeAudit(tx, { actor, action: 'EMPLOYEE_STATUS_CHANGED', entity: 'Employee', entityId: id, changes: { from: target.status, to: next }, ip: clientCtx(req).ip });
     return emp;
   });
-  if (next === AccountStatus.PENDING_ACTIVATION) await sendActivation(updated);
-  res.json(updated);
+  const email = next === AccountStatus.PENDING_ACTIVATION ? await mailOutcome(() => sendActivation(updated)) : undefined;
+  res.json({ ...updated, email });
 });
 
 router.post('/:id/reset-password', async (req, res) => {
@@ -273,7 +272,8 @@ router.post('/:id/reset-password', async (req, res) => {
   const actor = requireAuth(req);
   const target = await loadManaged(actor, id);
   assertCanModify(actor, target);
-  await requestPasswordReset(target.email, clientCtx(req));
+  const out = await mailOutcome(() => sendPasswordReset(target, clientCtx(req).ip));
+  if (!out.sent) throw new AppError(502, 'EMAIL_FAILED', out.error ?? 'The email could not be sent.');
   res.status(202).json({ message: 'Password reset link sent to the employee.' });
 });
 
@@ -283,7 +283,8 @@ router.post('/:id/resend-activation', async (req, res) => {
   const target = await loadManaged(actor, id);
   assertCanModify(actor, target);
   if (target.status !== AccountStatus.PENDING_ACTIVATION) throw new AppError(409, 'NOT_PENDING', 'This account is already activated.');
-  await sendActivation(target);
+  const out = await mailOutcome(() => sendActivation(target));
+  if (!out.sent) throw new AppError(502, 'EMAIL_FAILED', out.error ?? 'The email could not be sent.');
   res.status(202).json({ message: 'Activation link sent.' });
 });
 

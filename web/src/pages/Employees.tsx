@@ -8,7 +8,7 @@ interface Emp { id: string; employeeCode: string; name: string; designation: str
 interface Dept { id: string; name: string }
 interface Perm { key: string; label: { en: string } }
 interface ImportRow { rowNumber: number; values: Record<string, string>; errors: string[]; record: unknown }
-interface ImportRes { batchId?: string; total: number; valid: number; invalid: number; imported: number; rows: ImportRow[] }
+interface ImportRes { emailFailures?: number; batchId?: string; total: number; valid: number; invalid: number; imported: number; rows: ImportRow[] }
 
 function List(): JSX.Element {
   const [q, setQ] = useState('');
@@ -53,7 +53,7 @@ function Add(): JSX.Element {
   const { user } = useAuth();
   const depts = useFetch<{ items: Dept[] }>('/departments');
   const perms = useFetch<{ permissions: Perm[] }>('/permissions');
-  const admins = useFetch<{ items: Emp[] }>(user?.role === 'SUPER_ADMIN' ? '/employees?role=ADMIN&pageSize=100' : null);
+  const admins = useFetch<{ items: Emp[] }>('/employees?role=MANAGER&pageSize=100');
   const [f, setF] = useState({ employeeCode: '', name: '', designation: '', departmentId: '', section: '', email: '', mobile: '', username: '', role: 'EMPLOYEE', reportsToId: '' });
   const [sel, setSel] = useState<string[]>([]);
   const [res, setRes] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
@@ -62,8 +62,8 @@ function Add(): JSX.Element {
     e.preventDefault();
     try {
       const json = { ...f, section: f.section || undefined, mobile: f.mobile || undefined, username: f.username || undefined, reportsToId: f.reportsToId || null, permissions: sel };
-      await api('/employees', { json });
-      setRes({ kind: 'ok', text: 'Employee created. An activation link has been emailed.' });
+      const r = await api<{ email?: { sent: boolean; error?: string } }>('/employees', { json });
+      setRes(r.email?.sent ? { kind: 'ok', text: 'Employee created. An activation link has been emailed.' } : { kind: 'error', text: `Employee created, but the activation email was NOT sent: ${r.email?.error ?? 'unknown error'} Use "Resend link" once email is working.` });
       setF({ ...f, employeeCode: '', name: '', designation: '', section: '', email: '', mobile: '', username: '' });
       setSel([]);
     } catch (x) { setRes({ kind: 'error', text: x instanceof ApiError ? x.message : 'Failed' }); }
@@ -80,12 +80,8 @@ function Add(): JSX.Element {
         <Field label="Official email"><input className="input" type="email" value={f.email} onChange={set('email')} required /></Field>
         <Field label="Mobile"><input className="input" value={f.mobile} onChange={set('mobile')} inputMode="tel" /></Field>
         <Field label="Username" hint="Defaults to the email address."><input className="input" value={f.username} onChange={set('username')} /></Field>
-        {user?.role === 'SUPER_ADMIN' && (
-          <>
-            <Field label="Role"><select className="input" value={f.role} onChange={set('role')}><option>EMPLOYEE</option><option>ADMIN</option></select></Field>
-            <Field label="Reporting administrator"><select className="input" value={f.reportsToId} onChange={set('reportsToId')}><option value="">None</option>{admins.data?.items.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></Field>
-          </>
-        )}
+        <Field label="Role"><select className="input" value={f.role} onChange={set('role')}><option value="EMPLOYEE">Employee</option><option value="MANAGER">Manager</option>{user?.role === 'SUPER_ADMIN' && <option value="ADMIN">Admin</option>}</select></Field>
+        <Field label="Reporting manager" hint="Approves this employee's attendee lists."><select className="input" value={f.reportsToId} onChange={set('reportsToId')}><option value="">None</option>{admins.data?.items.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></Field>
       </div>
       <fieldset><legend className="mb-1 text-sm font-medium">Initial permissions (optional)</legend>
         <div className="grid gap-1 sm:grid-cols-2">{perms.data?.permissions.map((p) => <label key={p.key} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={sel.includes(p.key)} onChange={(e) => setSel(e.target.checked ? [...sel, p.key] : sel.filter((x) => x !== p.key))} />{p.label.en}</label>)}</div>
@@ -133,7 +129,7 @@ function Import(): JSX.Element {
       </div>
       {view && (
         <>
-          <Alert kind={view.invalid ? 'info' : 'ok'}>{done ? `Imported ${done.imported} of ${done.total} rows. ` : ''}Total {view.total} · Valid {view.valid} · Invalid {view.invalid}
+          <Alert kind={view.invalid ? 'info' : 'ok'}>{done ? `Imported ${done.imported} of ${done.total} rows. ${done.emailFailures ? `${done.emailFailures} activation email(s) could not be sent; use Resend link. ` : ''}` : ''}Total {view.total} · Valid {view.valid} · Invalid {view.invalid}
             {done?.batchId && done.invalid > 0 && <button className="ml-3 underline" onClick={() => void download(`/employees/import-errors?batchId=${done.batchId}`)}>Download error file</button>}</Alert>
           <Table head={['Row', 'Employee ID', 'Name', 'Department', 'Email', 'Mobile', 'Result']}>
             {view.rows.map((r) => (

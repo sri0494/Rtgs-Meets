@@ -46,7 +46,7 @@ async function loadTarget(id: string): Promise<Target> {
 /** Super Admin: anyone. Admin: only EMPLOYEE accounts that report to them. */
 function canManage(actor: AuthContext, target: Target): boolean {
   if (actor.role === 'SUPER_ADMIN') return true;
-  return actor.role === 'ADMIN' && target.role === 'EMPLOYEE' && target.reportsToId === actor.id;
+  return actor.role === 'ADMIN' && (target.role === 'EMPLOYEE' || target.role === 'MANAGER');
 }
 
 const snapshot = (rows: readonly EmployeePermission[]) =>

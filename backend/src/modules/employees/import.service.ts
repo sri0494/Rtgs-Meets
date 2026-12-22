@@ -3,6 +3,7 @@ import ExcelJS from 'exceljs';
 import { Readable } from 'node:stream';
 import { z } from 'zod';
 import { AppError } from '../../lib/errors';
+import { mailOutcome } from '../../lib/mailer';
 import { prisma } from '../../lib/prisma';
 import type { AuthContext } from '../../lib/request';
 import { writeAudit } from '../audit/audit.service';
@@ -23,7 +24,7 @@ export interface ImportRecord {
   departmentId: string;
   email: string;
   mobile: string | null;
-  role: 'ADMIN' | 'EMPLOYEE';
+  role: 'ADMIN' | 'MANAGER' | 'EMPLOYEE';
   status: 'ACTIVE' | 'INACTIVE';
 }
 export interface ValidatedRow extends RawRow {
@@ -36,7 +37,7 @@ export interface ImportContext {
   existingCodes: ReadonlySet<string>;
   existingEmails: ReadonlySet<string>;
   existingMobiles: ReadonlySet<string>;
-  allowedRoles: ReadonlyArray<'ADMIN' | 'EMPLOYEE'>;
+  allowedRoles: ReadonlyArray<'ADMIN' | 'MANAGER' | 'EMPLOYEE'>;
 }
 
 const emailOk = (v: string): boolean => z.string().email().max(254).safeParse(v).success;
@@ -84,10 +85,11 @@ export function validateRows(rows: readonly RawRow[], ctx: ImportContext): Valid
     }
 
     const roleText = v['Role'].trim().toLowerCase();
-    let role: 'ADMIN' | 'EMPLOYEE' | null = null;
+    let role: 'ADMIN' | 'MANAGER' | 'EMPLOYEE' | null = null;
     if (roleText === '' || roleText === 'employee') role = 'EMPLOYEE';
     else if (roleText === 'admin' || roleText === 'administrator') role = 'ADMIN';
-    else errors.push('Role must be Employee or Admin');
+    else if (roleText === 'manager') role = 'MANAGER';
+    else errors.push('Role must be Employee, Manager or Admin');
     if (role && !ctx.allowedRoles.includes(role)) errors.push(`You are not allowed to import role ${role}`);
 
     const statusText = v['Status'].trim().toLowerCase();
@@ -156,7 +158,7 @@ async function buildContext(actor: AuthContext, rows: readonly RawRow[]): Promis
     existingCodes: new Set(existing.map((e) => e.employeeCode.toLowerCase())),
     existingEmails: new Set(existing.map((e) => e.email)),
     existingMobiles: new Set(existing.flatMap((e) => (e.mobile ? [e.mobile] : []))),
-    allowedRoles: actor.role === 'SUPER_ADMIN' ? ['ADMIN', 'EMPLOYEE'] : ['EMPLOYEE'],
+    allowedRoles: actor.role === 'SUPER_ADMIN' ? ['ADMIN', 'MANAGER', 'EMPLOYEE'] : ['MANAGER', 'EMPLOYEE'],
   };
 }
 
@@ -166,6 +168,7 @@ export interface ImportResult {
   valid: number;
   invalid: number;
   imported: number;
+  emailFailures?: number;
   rows: ValidatedRow[];
 }
 
@@ -200,9 +203,9 @@ export async function runImport(
           email: rec.email,
           username: rec.email,
           mobile: rec.mobile,
-          role: rec.role === 'ADMIN' ? Role.ADMIN : Role.EMPLOYEE,
+          role: rec.role === 'ADMIN' ? Role.ADMIN : rec.role === 'MANAGER' ? Role.MANAGER : Role.EMPLOYEE,
           status: rec.status === 'ACTIVE' ? AccountStatus.PENDING_ACTIVATION : AccountStatus.INACTIVE,
-          reportsToId: actor.role === 'ADMIN' ? actor.id : null,
+          reportsToId: null,
         };
       }),
       select: { id: true, name: true, email: true, status: true },
@@ -221,6 +224,10 @@ export async function runImport(
     return { created, batchId: batch.id };
   });
 
-  for (const e of created) if (e.status === AccountStatus.PENDING_ACTIVATION) await sendActivation(e);
-  return { ...base, batchId, imported: created.length };
+  let emailFailures = 0;
+  for (const e of created) {
+    if (e.status !== AccountStatus.PENDING_ACTIVATION) continue;
+    if (!(await mailOutcome(() => sendActivation(e))).sent) emailFailures++;
+  }
+  return { ...base, batchId, imported: created.length, emailFailures };
 }

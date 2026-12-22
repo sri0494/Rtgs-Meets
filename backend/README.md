@@ -13,12 +13,11 @@ npm test
 | Area | Endpoints |
 |---|---|
 | Auth | POST auth/login, refresh, logout, forgot-password, reset-password, change-password; GET auth/me |
-| Departments | GET/POST departments, PATCH departments/:id |
-| Employees | GET/POST employees; GET/PUT employees/:id; PATCH employees/:id/status; POST employees/:id/reset-password, resend-activation; POST employees/import?mode=preview\|commit&allowPartial; GET employees/import-template, import-errors?batchId |
-| Permissions | GET permissions, permissions/templates, permissions/audit; POST permissions/templates, permissions/bulk-assign; GET/PUT employees/:id/permissions |
-| Intake | POST intake/text, upload, bulk-upload; GET intake, intake/:id, intake/:id/file; POST intake/:id/extract, approve, reject, request-correction, duplicates/:dupId/resolve; PUT intake/:id/review |
-| Registers | GET meetings, meetings/:id, participants, participants/:id |
-| Reports | GET reports/meetings.xlsx, participants.xlsx, employees.xlsx, submissions.xlsx, departments.xlsx, periodic.xlsx (`format=csv`, `from`, `to`, `status`, `departmentId`) |
+| Meetings | POST meetings; PUT meetings/:id; PATCH meetings/:id/status; GET meetings, meetings/open, meetings/:id (consolidated view) |
+| Submissions | POST intake (manual), intake/text, intake/upload (multipart `files`, `meetingId`); GET intake, intake/:id, intake/:id/files/:fileId; PUT intake/:id/review; POST intake/:id/extract, submit, approve, reject, request-correction |
+| Attendees | GET participants, participants/:id (approved only unless `status` given) |
+| Employees / departments / permissions | unchanged from the earlier release; roles now include MANAGER; permissions add UPLOAD_SPREADSHEET and APPROVE_SUBMISSIONS |
+| Reports | GET reports/meetings.xlsx, participants.xlsx, submissions.xlsx, departments.xlsx, employees.xlsx (`format=csv`, `from`, `to`, `meetingId`, `departmentId`, `status`) |
 | Other | GET dashboard, audit-logs (Super Admin), health |
 
-Workflow: SUBMITTED -> PROCESSING -> PENDING_VERIFICATION -> APPROVED / REJECTED / CORRECTION_REQUIRED; exact duplicates enter as DUPLICATE.
+Tests: `npm test` (unit tests for file detection, import validation, duplicate utilities, edit/review rules).

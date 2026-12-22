@@ -1,8 +1,7 @@
 import { AuthTokenType, type Employee } from '@prisma/client';
 import { env } from '../../config/env';
 import { AppError } from '../../lib/errors';
-import { logger } from '../../lib/logger';
-import { sendMail } from '../../lib/mailer';
+import { renderMail, sendMail, type SendResult } from '../../lib/mailer';
 import { prisma } from '../../lib/prisma';
 import { createAuthToken } from '../auth/auth.service';
 
@@ -16,13 +15,15 @@ export function normalizeMobile(v: string): string {
   return d;
 }
 
-export async function sendActivation(emp: Pick<Employee, 'id' | 'name' | 'email'>): Promise<void> {
+/** Throws MailError when Brevo does not accept the message, so callers never claim success falsely. */
+export async function sendActivation(emp: Pick<Employee, 'id' | 'name' | 'email'>): Promise<SendResult> {
   const raw = await createAuthToken(emp.id, AuthTokenType.ACTIVATION, 48 * 3600_000);
-  void sendMail({
-    to: emp.email,
-    subject: 'RTGS: activate your account',
-    text: `Hello ${emp.name},\n\nAn RTGS Meeting Intelligence account has been created for you.\nSet your password within 48 hours using this link:\n${env.APP_URL}/reset-password?token=${raw}&activate=1\n`,
-  }).catch((err) => logger.error({ err, employeeId: emp.id }, 'Failed to send activation email'));
+  const m = renderMail({
+    heading: 'Activate your RTGS account',
+    lines: [`Hello ${emp.name},`, 'An RTGS Meeting Intelligence account has been created for you. Set your password within 48 hours to activate it.'],
+    action: { label: 'Set my password', url: `${env.webUrl}/reset-password?token=${raw}&activate=1` },
+  });
+  return sendMail({ to: emp.email, toName: emp.name, subject: 'RTGS: activate your account', ...m });
 }
 
 export async function assertUnique(

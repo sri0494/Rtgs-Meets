@@ -78,6 +78,34 @@ export async function download(path: string): Promise<void> {
   URL.revokeObjectURL(url);
 }
 
+/** Multipart upload with progress (fetch cannot report upload progress). */
+export function upload<T>(path: string, form: FormData, onProgress: (pct: number) => void): Promise<T> {
+  const attempt = (): Promise<{ status: number; body: unknown }> =>
+    new Promise((resolve, reject) => {
+      const x = new XMLHttpRequest();
+      x.open('POST', `/api${path}`);
+      if (accessToken) x.setRequestHeader('Authorization', `Bearer ${accessToken}`);
+      x.withCredentials = true;
+      x.upload.onprogress = (e) => e.lengthComputable && onProgress(Math.round((e.loaded / e.total) * 100));
+      x.onload = () => {
+        let body: unknown = null;
+        try { body = JSON.parse(x.responseText); } catch { /* non-JSON error page */ }
+        resolve({ status: x.status, body });
+      };
+      x.onerror = () => reject(new ApiError(0, 'NETWORK', 'Network error. Check your connection and retry.'));
+      x.send(form);
+    });
+  return (async () => {
+    let r = await attempt();
+    if (r.status === 401 && (await refreshSession())) r = await attempt();
+    if (r.status < 200 || r.status >= 300) {
+      const e = (r.body as { error?: { code?: string; message?: string; details?: unknown } } | null)?.error;
+      throw new ApiError(r.status, e?.code ?? 'ERROR', e?.message ?? `Upload failed (${r.status})`, e?.details);
+    }
+    return r.body as T;
+  })();
+}
+
 export const qs = (o: Record<string, string | number | undefined | null>): string => {
   const p = new URLSearchParams();
   for (const [k, v] of Object.entries(o)) if (v !== undefined && v !== null && v !== '') p.set(k, String(v));
