@@ -45,6 +45,6 @@ export function detectFile(buf: Buffer, fileName = ''): Detected {
 
 export function sanitizeFileName(name: string): string {
   const base = name.split(/[\\/]/).pop() ?? 'file';
-  const cleaned = base.replace(/[^\p{L}\p{N}._-]+/gu, '_').replace(/^\.+/, '').slice(0, 120);
+  const cleaned = base.replace(/[^\p{L}\p{M}\p{N}\u200C\u200D._-]+/gu, '_').replace(/^\.+/, '').slice(0, 120);
   return cleaned || 'file';
 }
