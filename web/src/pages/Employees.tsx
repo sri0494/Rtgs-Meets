@@ -4,7 +4,7 @@ import { api, ApiError, download, qs, useFetch } from '../api';
 import { useAuth } from '../auth';
 import { Alert, Badge, Field, fmtDateTime, PageTitle, Pager, Table } from '../ui';
 
-interface Emp { id: string; employeeCode: string; name: string; designation: string; email: string; mobile: string | null; role: string; status: string; loginEnabled: boolean; lastLoginAt: string | null; department: { name: string }; _count: { submissions: number } }
+interface Emp { section: string | null; username: string; departmentId: string; reportsToId: string | null; reportsTo: { id: string; name: string } | null; id: string; employeeCode: string; name: string; designation: string; email: string; mobile: string | null; role: string; status: string; loginEnabled: boolean; lastLoginAt: string | null; department: { name: string }; _count: { submissions: number } }
 interface Dept { id: string; name: string }
 interface Perm { key: string; label: { en: string } }
 interface ImportRow { rowNumber: number; values: Record<string, string>; errors: string[]; record: unknown }
@@ -15,6 +15,9 @@ function List(): JSX.Element {
   const [applied, setApplied] = useState('');
   const [page, setPage] = useState(1);
   const [msg, setMsg] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Emp | null>(null);
+  const { user } = useAuth();
+  const canManage = (e: Emp): boolean => user?.role === 'SUPER_ADMIN' || e.role === 'EMPLOYEE' || e.role === 'MANAGER';
   const { data, reload, error } = useFetch<{ items: Emp[]; total: number; pageSize: number }>(`/employees${qs({ q: applied, page })}`);
 
   async function act(label: string, fn: () => Promise<unknown>): Promise<void> {
@@ -26,6 +29,7 @@ function List(): JSX.Element {
         <input className="input max-w-sm" placeholder="Search name, ID or email" value={q} onChange={(e) => setQ(e.target.value)} /><button className="btn-primary">Search</button>
       </form>
       {msg && <div className="mb-3"><Alert kind="info">{msg}</Alert></div>}{error && <Alert>{error}</Alert>}
+      {editing && <Edit key={editing.id} emp={editing} onClose={() => setEditing(null)} onSaved={(text) => { setEditing(null); setMsg(text); reload(); }} />}
       <Table head={['ID', 'Name', 'Department', 'Role', 'Status', 'Last login', 'Submissions', 'Actions']} empty={data?.items.length === 0}>
         {data?.items.map((e) => (
           <tr key={e.id}>
@@ -34,18 +38,69 @@ function List(): JSX.Element {
             <td className="td"><Badge value={e.status} />{!e.loginEnabled && <div className="text-xs text-red-700">login disabled</div>}</td>
             <td className="td">{fmtDateTime(e.lastLoginAt)}</td><td className="td">{e._count.submissions}</td>
             <td className="td space-x-1 whitespace-nowrap">
+              {canManage(e) && <button className="btn-ghost" onClick={() => { setMsg(null); setEditing(e); window.scrollTo({ top: 0 }); }}>Edit</button>}
               {e.status === 'INACTIVE'
                 ? <button className="btn-ghost" onClick={() => void act('Activated', () => api(`/employees/${e.id}/status`, { method: 'PATCH', json: { status: 'ACTIVE' } }))}>Activate</button>
                 : <button className="btn-ghost" onClick={() => { if (window.confirm(`Deactivate ${e.name}? They will be signed out immediately.`)) void act('Deactivated', () => api(`/employees/${e.id}/status`, { method: 'PATCH', json: { status: 'INACTIVE' } })); }}>Deactivate</button>}
               {e.status === 'PENDING_ACTIVATION'
                 ? <button className="btn-ghost" onClick={() => void act('Activation link sent', () => api(`/employees/${e.id}/resend-activation`, { method: 'POST' }))}>Resend link</button>
                 : <button className="btn-ghost" onClick={() => void act('Reset link sent', () => api(`/employees/${e.id}/reset-password`, { method: 'POST' }))}>Reset password</button>}
+              {canManage(e) && e.role !== 'SUPER_ADMIN' && <button className="btn-ghost text-red-700" onClick={() => { if (window.confirm(`Permanently delete ${e.name} (${e.employeeCode})? This cannot be undone.`)) void act('Employee deleted', () => api(`/employees/${e.id}`, { method: 'DELETE' })); }}>Delete</button>}
             </td>
           </tr>
         ))}
       </Table>
       {data && <Pager page={page} pageSize={data.pageSize} total={data.total} onChange={setPage} />}
     </>
+  );
+}
+
+function Edit({ emp, onClose, onSaved }: { emp: Emp; onClose: () => void; onSaved: (text: string) => void }): JSX.Element {
+  const { user } = useAuth();
+  const depts = useFetch<{ items: Dept[] }>('/departments');
+  const managers = useFetch<{ items: Emp[] }>('/employees?role=MANAGER&pageSize=100');
+  const initial = { employeeCode: emp.employeeCode, name: emp.name, designation: emp.designation, departmentId: emp.departmentId, section: emp.section ?? '', email: emp.email, mobile: emp.mobile ?? '', username: emp.username, role: emp.role, reportsToId: emp.reportsToId ?? '' };
+  const [f, setF] = useState(initial);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }): void => setF({ ...f, [k]: e.target.value });
+  const options = (managers.data?.items ?? []).filter((m) => m.id !== emp.id);
+  if (emp.reportsTo && !options.some((m) => m.id === emp.reportsToId)) options.push(emp.reportsTo as Emp);
+
+  async function submit(e: FormEvent): Promise<void> {
+    e.preventDefault();
+    // Send only what changed, so an Admin is not refused for an untouched role.
+    const patch: Record<string, string | null> = {};
+    for (const k of Object.keys(f) as (keyof typeof f)[]) {
+      if (f[k] === initial[k]) continue;
+      patch[k] = f[k] === '' && (k === 'section' || k === 'mobile' || k === 'reportsToId') ? null : f[k];
+    }
+    if (Object.keys(patch).length === 0) { onClose(); return; }
+    setBusy(true);
+    setErr(null);
+    try {
+      const r = await api<{ email?: { sent: boolean; error?: string } }>(`/employees/${emp.id}`, { method: 'PUT', json: patch });
+      onSaved(r.email && !r.email.sent ? `Saved, but the activation email was not sent: ${r.email.error ?? 'unknown error'}` : 'Employee updated');
+    } catch (x) { setErr(x instanceof ApiError ? x.message : 'Failed'); setBusy(false); }
+  }
+  return (
+    <form onSubmit={(e) => void submit(e)} className="card mb-4 max-w-3xl space-y-3">
+      <h2 className="font-semibold">Edit {emp.name}</h2>
+      <div className="grid gap-3 md:grid-cols-2">
+        <Field label="Employee ID"><input className="input" value={f.employeeCode} onChange={set('employeeCode')} required /></Field>
+        <Field label="Employee name"><input className="input" value={f.name} onChange={set('name')} required /></Field>
+        <Field label="Designation"><input className="input" value={f.designation} onChange={set('designation')} required /></Field>
+        <Field label="Department"><select className="input" value={f.departmentId} onChange={set('departmentId')} required>{depts.data?.items.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></Field>
+        <Field label="Section / division"><input className="input" value={f.section} onChange={set('section')} /></Field>
+        <Field label="Official email"><input className="input" type="email" value={f.email} onChange={set('email')} required /></Field>
+        <Field label="Mobile"><input className="input" value={f.mobile} onChange={set('mobile')} inputMode="tel" /></Field>
+        <Field label="Username"><input className="input" value={f.username} onChange={set('username')} required /></Field>
+        {user?.role === 'SUPER_ADMIN' && emp.role !== 'SUPER_ADMIN' && <Field label="Role"><select className="input" value={f.role} onChange={set('role')}><option value="EMPLOYEE">Employee</option><option value="MANAGER">Manager</option><option value="ADMIN">Admin</option></select></Field>}
+        <Field label="Reporting manager"><select className="input" value={f.reportsToId} onChange={set('reportsToId')}><option value="">None</option>{options.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select></Field>
+      </div>
+      {err && <Alert>{err}</Alert>}
+      <div className="flex gap-2"><button className="btn-primary" disabled={busy}>Save changes</button><button type="button" className="btn-ghost" onClick={onClose}>Cancel</button></div>
+    </form>
   );
 }
 
@@ -81,7 +136,7 @@ function Add(): JSX.Element {
         <Field label="Mobile"><input className="input" value={f.mobile} onChange={set('mobile')} inputMode="tel" /></Field>
         <Field label="Username" hint="Defaults to the email address."><input className="input" value={f.username} onChange={set('username')} /></Field>
         <Field label="Role"><select className="input" value={f.role} onChange={set('role')}><option value="EMPLOYEE">Employee</option><option value="MANAGER">Manager</option>{user?.role === 'SUPER_ADMIN' && <option value="ADMIN">Admin</option>}</select></Field>
-        <Field label="Reporting manager" hint="Approves this employee's attendee lists."><select className="input" value={f.reportsToId} onChange={set('reportsToId')}><option value="">None</option>{admins.data?.items.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></Field>
+        <Field label="Reporting manager"><select className="input" value={f.reportsToId} onChange={set('reportsToId')}><option value="">None</option>{admins.data?.items.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></Field>
       </div>
       <fieldset><legend className="mb-1 text-sm font-medium">Initial permissions (optional)</legend>
         <div className="grid gap-1 sm:grid-cols-2">{perms.data?.permissions.map((p) => <label key={p.key} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={sel.includes(p.key)} onChange={(e) => setSel(e.target.checked ? [...sel, p.key] : sel.filter((x) => x !== p.key))} />{p.label.en}</label>)}</div>

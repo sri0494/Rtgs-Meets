@@ -4,7 +4,6 @@ import { AppError } from '../../lib/errors';
 import { prisma } from '../../lib/prisma';
 import type { AuthContext } from '../../lib/request';
 import { writeAudit, type AuditAction } from '../audit/audit.service';
-import { getEffectivePermissions } from '../permissions/permission.service';
 
 const str = (max: number) => z.string().trim().max(max).nullable().transform((v) => (v === '' ? null : v));
 const emailField = str(254).refine((v) => v === null || z.string().email().safeParse(v).success, 'Invalid email address');
@@ -22,11 +21,9 @@ export type ReviewInput = z.infer<typeof reviewSchema>;
 
 interface IntakeRef { id: string; status: IntakeStatus; submittedById: string; meetingId: string | null }
 
-/** Managers and Super Admins can review; Admins only when granted APPROVE_SUBMISSIONS. Scope is enforced by the caller's row filter. */
+/** There is no middle approval step: lists are approved automatically and only a Super Admin reviews or corrects them. */
 export async function canReview(actor: AuthContext): Promise<boolean> {
-  if (actor.role === 'SUPER_ADMIN' || actor.role === 'MANAGER') return true;
-  if (actor.role === 'ADMIN') return (await getEffectivePermissions(actor)).APPROVE_SUBMISSIONS;
-  return false;
+  return actor.role === 'SUPER_ADMIN';
 }
 
 export type Editor = 'owner' | 'reviewer';
@@ -35,6 +32,8 @@ export function editorFor(actor: AuthContext, i: IntakeRef, reviewer: boolean): 
   const owner = i.submittedById === actor.id;
   if (owner && (i.status === IntakeStatus.DRAFT || i.status === IntakeStatus.CORRECTION_REQUIRED)) return 'owner';
   if (reviewer && (!owner || actor.role === 'SUPER_ADMIN') && i.status === IntakeStatus.PENDING_VERIFICATION) return 'reviewer';
+  // A Super Admin can correct an automatically approved list.
+  if (reviewer && actor.role === 'SUPER_ADMIN' && i.status === IntakeStatus.APPROVED) return 'reviewer';
   return null;
 }
 
@@ -47,6 +46,7 @@ export async function applyReview(actor: AuthContext, intake: IntakeRef, editor:
   await prisma.$transaction(async (tx) => {
     const changes: Record<string, unknown> = {};
     if (input.participants) {
+      if (intake.status === IntakeStatus.APPROVED && input.participants.length === 0) throw new AppError(422, 'NO_PARTICIPANTS', 'An approved list must keep at least one attendee.');
       const before = await tx.participant.findMany({ where: { submissionId: intake.id }, select: { name: true, mobile: true } });
       await tx.participant.deleteMany({ where: { submissionId: intake.id } });
       if (input.participants.length) {
@@ -70,7 +70,7 @@ export async function applyReview(actor: AuthContext, intake: IntakeRef, editor:
   });
 }
 
-/** Author sends the verified list to the manager. */
+/** Author submits the list; it is approved immediately. */
 export async function submitSubmission(actor: AuthContext, intake: IntakeRef, ip?: string): Promise<void> {
   if (intake.submittedById !== actor.id) throw new AppError(403, 'FORBIDDEN', 'Only the person who created this list can submit it.');
   if (intake.status !== IntakeStatus.DRAFT && intake.status !== IntakeStatus.CORRECTION_REQUIRED) {
@@ -82,9 +82,9 @@ export async function submitSubmission(actor: AuthContext, intake: IntakeRef, ip
       const m = intake.meetingId ? await tx.meeting.findUnique({ where: { id: intake.meetingId }, select: { submissionStatus: true } }) : null;
       if (m?.submissionStatus !== MeetingStatus.OPEN) throw new AppError(409, 'MEETING_NOT_OPEN', 'Submissions are closed for this meeting.');
     }
-    const claimed = await tx.intake.updateMany({ where: { id: intake.id, status: intake.status }, data: { status: IntakeStatus.PENDING_VERIFICATION, submittedAt: new Date() } });
+    const claimed = await tx.intake.updateMany({ where: { id: intake.id, status: intake.status }, data: { status: IntakeStatus.APPROVED, submittedAt: new Date(), reviewedAt: new Date(), reviewedById: null, reviewNote: null } });
     if (claimed.count !== 1) throw new AppError(409, 'CONFLICT', 'This submission was changed. Reload and try again.');
-    await tx.verificationHistory.create({ data: { intakeId: intake.id, actorId: actor.id, actorName: actor.name, action: 'SUBMITTED', fromStatus: intake.status, toStatus: IntakeStatus.PENDING_VERIFICATION } });
+    await tx.verificationHistory.create({ data: { intakeId: intake.id, actorId: actor.id, actorName: actor.name, action: 'SUBMITTED_AUTO_APPROVED', fromStatus: intake.status, toStatus: IntakeStatus.APPROVED } });
     await writeAudit(tx, { actor, action: 'SUBMISSION_SUBMITTED', entity: 'Intake', entityId: intake.id, ip });
   });
 }
@@ -102,7 +102,8 @@ export async function decide(actor: AuthContext, intake: IntakeRef, decision: De
   if (intake.submittedById === actor.id && actor.role !== 'SUPER_ADMIN') throw new AppError(403, 'SELF_APPROVAL', 'You cannot review your own submission.');
   const rule = RULES[decision];
   if (rule.noteRequired && !note?.trim()) throw new AppError(400, 'NOTE_REQUIRED', 'A reason is required.');
-  if (!rule.from.includes(intake.status)) throw new AppError(409, 'INVALID_TRANSITION', `This action is not allowed while the submission is ${intake.status.replace(/_/g, ' ').toLowerCase()}.`);
+  const revoking = decision === 'REJECT' && intake.status === IntakeStatus.APPROVED; // Super Admin only, enforced by canReview
+  if (!revoking && !rule.from.includes(intake.status)) throw new AppError(409, 'INVALID_TRANSITION', `This action is not allowed while the submission is ${intake.status.replace(/_/g, ' ').toLowerCase()}.`);
 
   await prisma.$transaction(async (tx) => {
     if (decision === 'APPROVE' && (await tx.participant.count({ where: { submissionId: intake.id } })) === 0) {

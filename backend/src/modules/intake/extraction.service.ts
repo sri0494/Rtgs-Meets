@@ -1,4 +1,4 @@
-import { IntakeStatus } from '@prisma/client';
+import { IntakeStatus, MeetingStatus } from '@prisma/client';
 import { AppError } from '../../lib/errors';
 import { logger } from '../../lib/logger';
 import { prisma } from '../../lib/prisma';
@@ -40,12 +40,20 @@ export async function runExtraction(intakeId: string): Promise<void> {
           data: found.map((a, i) => ({ meetingId, submissionId: intakeId, serialNo: a.serialNo ?? i + 1, name: a.name, designation: a.designation, department: a.department, organization: a.organization, mobile: a.mobile, email: a.email, attendanceCategory: a.attendanceCategory, roleInMeeting: a.roleInMeeting })),
         });
       }
+      // Auto-approve when names were read and the meeting still accepts submissions; otherwise keep the draft.
+      const meeting = await tx.meeting.findUnique({ where: { id: meetingId }, select: { submissionStatus: true } });
+      const open = meeting?.submissionStatus === MeetingStatus.OPEN;
+      const approve = found.length > 0 && open;
+      const status = approve ? IntakeStatus.APPROVED : IntakeStatus.DRAFT;
+      const problem = !found.length
+        ? 'No attendee names could be read from the document. Check the file, or add the attendees manually.'
+        : open ? null : 'Submissions are closed for this meeting, so this list was not approved.';
       await tx.intake.update({
         where: { id: intakeId },
-        data: { status: IntakeStatus.DRAFT, extractedAt: new Date(), extractionError: found.length ? null : 'No attendee names could be read from the document. Check the file, or add the attendees manually.' },
+        data: { status, extractedAt: new Date(), extractionError: problem, ...(approve ? { submittedAt: new Date(), reviewedAt: new Date() } : {}) },
       });
-      await tx.verificationHistory.create({ data: { intakeId, actorName: 'AI', action: 'AI_EXTRACTED', fromStatus: IntakeStatus.PROCESSING, toStatus: IntakeStatus.DRAFT, changes: { attendees: found.length } } });
-      await writeAudit(tx, { actor: null, action: 'AI_EXTRACTION_COMPLETED', entity: 'Intake', entityId: intakeId, changes: { attendees: found.length } });
+      await tx.verificationHistory.create({ data: { intakeId, actorName: 'AI', action: 'AI_EXTRACTED', fromStatus: IntakeStatus.PROCESSING, toStatus: status, changes: { attendees: found.length, autoApproved: approve } } });
+      await writeAudit(tx, { actor: null, action: 'AI_EXTRACTION_COMPLETED', entity: 'Intake', entityId: intakeId, changes: { attendees: found.length, autoApproved: approve } });
     });
   } catch (err) {
     logger.error({ err, intakeId }, 'AI extraction failed');

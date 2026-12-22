@@ -12,7 +12,7 @@ interface Detail {
   history: { id: string; action: string; actorName: string; note: string | null; createdAt: string }[];
   capabilities: { canEdit: boolean; editor: 'owner' | 'reviewer' | null; canSubmit: boolean; canExtract: boolean; canApprove: boolean; canRequestCorrection: boolean; canReject: boolean };
 }
-const STATUS_LABEL: Record<string, string> = { PENDING_VERIFICATION: 'PENDING MANAGER APPROVAL' };
+const STATUS_LABEL: Record<string, string> = { PENDING_VERIFICATION: 'PENDING APPROVAL' };
 
 function FilePreview({ id, file }: { id: string; file: Detail['files'][number] }): JSX.Element {
   const [url, setUrl] = useState<string | null>(null);
@@ -118,7 +118,7 @@ export default function Submission(): JSX.Element {
               <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
                 {c.canEdit && <button className="btn-ghost w-full sm:w-auto" disabled={busy} onClick={() => void run('Saved', save)}>Save changes</button>}
                 {c.canExtract && <button className="btn-ghost w-full sm:w-auto" disabled={busy} onClick={() => { if (window.confirm('Re-run AI extraction? This replaces the attendee list below.')) void run('Extraction started', () => api(`/intake/${id}/extract`, { method: 'POST' })); }}>Re-run AI extraction</button>}
-                {c.canSubmit && <button className="btn-primary w-full sm:w-auto" disabled={busy} onClick={() => void run('Submitted for approval', async () => { if (c.canEdit) await save(); await api(`/intake/${id}/submit`, { method: 'POST' }); })}>Submit for approval</button>}
+                {c.canSubmit && <button className="btn-primary w-full sm:w-auto" disabled={busy} onClick={() => void run('Submitted and approved', async () => { if (c.canEdit) await save(); await api(`/intake/${id}/submit`, { method: 'POST' }); })}>Submit</button>}
                 {c.canApprove && <button className="btn-primary w-full sm:w-auto" disabled={busy} onClick={() => void run('Approved', async () => { if (c.canEdit) await save(); await decide('approve', false); })}>{c.canEdit ? 'Save & approve' : 'Approve'}</button>}
                 {c.canRequestCorrection && <button className="btn-ghost w-full sm:w-auto" disabled={busy} onClick={() => void run('Returned for correction', () => decide('request-correction', true))}>Return for correction</button>}
                 {c.canReject && <button className="btn-danger w-full sm:w-auto" disabled={busy} onClick={() => void run('Rejected', () => decide('reject', true))}>Reject</button>}

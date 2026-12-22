@@ -51,7 +51,7 @@ function Layout(): JSX.Element {
   }, [open]);
 
   const admin = user?.role === 'SUPER_ADMIN' || user?.role === 'ADMIN';
-  const approver = user?.role === 'SUPER_ADMIN' || user?.role === 'MANAGER' || Boolean(perms.APPROVE_SUBMISSIONS);
+  const approver = user?.role === 'SUPER_ADMIN';
   const items: NavItem[] = [
     { to: '/', label: 'dashboard', show: true },
     { to: '/submit', label: 'submitList', show: Boolean(perms.SUBMIT_INVITATIONS) },
@@ -61,7 +61,6 @@ function Layout(): JSX.Element {
     { to: '/meetings/new', label: 'newMeeting', show: admin },
     { to: '/attendees', label: 'attendees', show: true },
     { to: '/employees', label: 'employees', show: admin },
-    { to: '/employees?tab=import', label: 'bulkUpload', show: admin },
     { to: '/access', label: 'access', show: admin },
     { to: '/reports', label: 'reports', show: admin || (user?.role === 'MANAGER' && Boolean(perms.DOWNLOAD_REPORTS)) },
     { to: '/audit', label: 'audit', show: user?.role === 'SUPER_ADMIN' },

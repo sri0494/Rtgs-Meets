@@ -6,7 +6,7 @@ import { Badge, fmtDateTime, PageTitle, Pager, Table } from '../ui';
 
 interface Row { id: string; code: string; status: string; createdAt: string; submittedAt: string | null; extractionError: string | null; department: string; participantCount: number; submittedBy: { name: string; employeeCode: string }; meeting: { id: string; meetingCode: string; title: string | null } | null }
 const STATUSES = ['', 'DRAFT', 'PROCESSING', 'PENDING_VERIFICATION', 'CORRECTION_REQUIRED', 'APPROVED', 'REJECTED'];
-const LABEL: Record<string, string> = { PENDING_VERIFICATION: 'PENDING MANAGER APPROVAL' };
+const LABEL: Record<string, string> = { PENDING_VERIFICATION: 'PENDING APPROVAL' };
 
 export default function Submissions(): JSX.Element {
   const { isReviewer } = useAuth();

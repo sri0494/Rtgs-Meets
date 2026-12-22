@@ -119,7 +119,7 @@ router.get('/:id', async (req, res) => {
       canExtract: owner && i.status === 'DRAFT' && (i.files.length > 0 || Boolean(i.rawText)),
       canApprove: reviewable && i.status === 'PENDING_VERIFICATION',
       canRequestCorrection: reviewable && i.status === 'PENDING_VERIFICATION',
-      canReject: reviewable && (i.status === 'PENDING_VERIFICATION' || i.status === 'CORRECTION_REQUIRED'),
+      canReject: reviewable && (i.status === 'PENDING_VERIFICATION' || i.status === 'CORRECTION_REQUIRED' || i.status === 'APPROVED'),
     },
   });
 });
@@ -169,7 +169,7 @@ router.post('/:id/submit', async (req, res) => {
   res.json({ ok: true });
 });
 
-// ---- manager / approver actions (role, scope and self-review rules are enforced in decide()) ----
+// ---- Super Admin actions (role, scope and self-review rules are enforced in decide()) ----
 const decision = (path: string, d: 'APPROVE' | 'REJECT' | 'REQUEST_CORRECTION') =>
   router.post(path, async (req, res) => {
     const actor = requireAuth(req);

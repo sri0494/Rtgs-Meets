@@ -171,7 +171,7 @@ export default function Submit(): JSX.Element {
             {mode === 'manual' ? (
               <>
                 <button type="button" className="btn-ghost w-full sm:w-auto" disabled={busy || !m} onClick={() => void create(false)}>Save draft</button>
-                <button type="button" className="btn-primary w-full sm:w-auto" disabled={busy || !m} onClick={() => void create(true)}>{busy ? 'Please wait…' : 'Submit for approval'}</button>
+                <button type="button" className="btn-primary w-full sm:w-auto" disabled={busy || !m} onClick={() => void create(true)}>{busy ? 'Please wait…' : 'Submit'}</button>
               </>
             ) : (
               <button type="button" className="btn-primary w-full sm:w-auto" disabled={busy || !m} onClick={() => void create(false)}>{busy ? 'Uploading…' : err ? 'Retry' : 'Upload & extract attendees'}</button>

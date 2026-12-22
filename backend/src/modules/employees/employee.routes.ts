@@ -64,6 +64,8 @@ const createSchema = z.object({
 
 const updateSchema = z
   .object({
+    employeeCode: z.string().trim().min(2).max(40),
+    username: z.string().trim().toLowerCase().min(3).max(60).regex(/^[a-z0-9._@-]+$/, 'Letters, digits and . _ @ - only'),
     name: z.string().trim().min(2).max(200),
     designation: z.string().trim().min(2).max(200),
     section: z.string().trim().max(200).nullable(),
@@ -229,17 +231,46 @@ router.put('/:id', async (req, res) => {
   }
   await assertAdminRef(patch.reportsToId);
   if (patch.reportsToId === id) throw new AppError(400, 'INVALID_REPORTING_ADMIN', 'An employee cannot report to themselves.');
-  await assertUnique({ email: patch.email, mobile: patch.mobile ?? undefined }, id);
+  // A username that was just the old email follows the new email.
+  if (patch.email && patch.username === undefined && target.username === target.email) patch.username = patch.email;
+  await assertUnique({ employeeCode: patch.employeeCode, email: patch.email, mobile: patch.mobile ?? undefined, username: patch.username }, id);
+  const emailChanged = patch.email !== undefined && patch.email !== target.email;
 
   const before = Object.fromEntries(Object.keys(patch).map((k) => [k, (target as Record<string, unknown>)[k] ?? null]));
   const updated = await prisma.$transaction(async (tx) => {
     const roleChanged = patch.role !== undefined && patch.role !== target.role;
     const emp = await tx.employee.update({ where: { id }, data: { ...patch, ...(roleChanged ? { tokenVersion: { increment: 1 } } : {}) }, select: PUBLIC_SELECT });
     if (roleChanged) await tx.refreshSession.updateMany({ where: { employeeId: id, revokedAt: null }, data: { revokedAt: new Date() } });
+    // Activation and reset links already sent to the old address must stop working.
+    if (emailChanged) await tx.authToken.deleteMany({ where: { employeeId: id } });
     await writeAudit(tx, { actor, action: 'EMPLOYEE_UPDATED', entity: 'Employee', entityId: id, changes: { before: before as Prisma.InputJsonObject, after: patch as Prisma.InputJsonObject }, ip: clientCtx(req).ip });
     return emp;
   });
-  res.json(updated);
+  const email = emailChanged && updated.status === AccountStatus.PENDING_ACTIVATION ? await mailOutcome(() => sendActivation(updated)) : undefined;
+  res.json({ ...updated, email });
+});
+
+/** Permanent delete, only for accounts with no official records; others must be deactivated. */
+router.delete('/:id', async (req, res) => {
+  const { id } = idParam.parse(req.params);
+  const actor = requireAuth(req);
+  const target = await loadManaged(actor, id);
+  assertCanModify(actor, target);
+  if (id === actor.id) throw new AppError(400, 'INVALID_OPERATION', 'You cannot delete your own account.');
+  if (target.role === 'SUPER_ADMIN') throw new AppError(403, 'FORBIDDEN', 'A Super Admin account cannot be deleted.');
+
+  await prisma.$transaction(async (tx) => {
+    const { _count } = await tx.employee.findUniqueOrThrow({
+      where: { id },
+      select: { _count: { select: { submissions: true, reviewed: true, meetingsCreated: true, importBatches: true } } },
+    });
+    if (Object.values(_count).some((n) => n > 0)) {
+      throw new AppError(409, 'HAS_RECORDS', 'This person has submissions, reviews, meetings or uploads on record, so the account cannot be deleted. Deactivate it instead.');
+    }
+    await tx.employee.delete({ where: { id } });
+    await writeAudit(tx, { actor, action: 'EMPLOYEE_DELETED', entity: 'Employee', entityId: id, changes: { employeeCode: target.employeeCode, name: target.name, email: target.email, role: target.role }, ip: clientCtx(req).ip });
+  });
+  res.status(204).end();
 });
 
 router.patch('/:id/status', async (req, res) => {
