@@ -12,6 +12,10 @@ enum Role {
   SUPER_ADMIN
   ADMIN
   EMPLOYEE
+<<<<<<< HEAD
+=======
+  MANAGER
+>>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
 }
 
 enum AccountStatus {
@@ -32,6 +36,11 @@ enum PermissionKey {
   VIEW_OWN_SUBMISSIONS
   EDIT_SUBMISSIONS
   DOWNLOAD_REPORTS
+<<<<<<< HEAD
+=======
+  UPLOAD_SPREADSHEET
+  APPROVE_SUBMISSIONS
+>>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
 }
 
 enum AuthTokenType {
@@ -88,6 +97,10 @@ model Employee {
   submissions     Intake[]       @relation("Submitter")
   reviewed        Intake[]       @relation("Reviewer")
   importBatches   ImportBatch[]
+<<<<<<< HEAD
+=======
+  meetingsCreated Meeting[]      @relation("MeetingCreator")
+>>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
 
   @@index([departmentId])
   @@index([reportsToId])
@@ -202,6 +215,10 @@ enum IntakeStatus {
   APPROVED
   REJECTED
   DUPLICATE
+<<<<<<< HEAD
+=======
+  DRAFT
+>>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
 }
 
 enum IntakeChannel {
@@ -209,6 +226,10 @@ enum IntakeChannel {
   TEXT
   WHATSAPP
   EMAIL
+<<<<<<< HEAD
+=======
+  MANUAL
+>>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
 }
 
 enum MeetingMode {
@@ -249,13 +270,27 @@ model Intake {
   reviewNote      String?
   reviewedById    String?
   reviewedAt      DateTime?
+<<<<<<< HEAD
+=======
+  meetingId       String?
+  remarks         String?
+  submissionNumber Int          @default(1)
+  submittedAt     DateTime?
+>>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 
   submittedBy  Employee   @relation("Submitter", fields: [submittedById], references: [id], onDelete: Restrict)
   reviewedBy   Employee?  @relation("Reviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
   department   Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+<<<<<<< HEAD
   meeting      Meeting?
+=======
+  legacyMeeting Meeting?  @relation("LegacyIntake")
+  meetingRef   Meeting?   @relation("MeetingSubmissions", fields: [meetingId], references: [id], onDelete: Restrict)
+  files        SubmissionFile[]
+  participants Participant[]
+>>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
   history      VerificationHistory[]
   duplicates   DuplicateRecord[] @relation("DupOf")
   duplicatedBy DuplicateRecord[] @relation("DupMatched")
@@ -265,13 +300,21 @@ model Intake {
   @@index([departmentId])
   @@index([fileHash])
   @@index([textFingerprint])
+<<<<<<< HEAD
+=======
+  @@index([meetingId, submittedById])
+>>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
   @@map("intakes")
 }
 
 model Meeting {
   id                String       @id @default(uuid())
   seq               Int          @unique @default(autoincrement())
+<<<<<<< HEAD
   intakeId          String       @unique
+=======
+  intakeId          String?      @unique
+>>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
   title             String?
   agenda            String?
   meetingDate       DateTime?    @db.Date
@@ -289,6 +332,7 @@ model Meeting {
   language          String?
   originalText      String?
   confidence        Json?
+<<<<<<< HEAD
   createdAt         DateTime     @default(now())
   updatedAt         DateTime     @updatedAt
 
@@ -296,6 +340,24 @@ model Meeting {
   participants Participant[]
 
   @@index([meetingDate])
+=======
+  meetingCode       String       @unique
+  purpose           String?
+  instructions      String?
+  submissionStatus  MeetingStatus @default(OPEN)
+  allowResubmission Boolean      @default(false)
+  createdById       String?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  intake       Intake?       @relation("LegacyIntake", fields: [intakeId], references: [id], onDelete: Cascade)
+  creator      Employee?     @relation("MeetingCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  submissions  Intake[]      @relation("MeetingSubmissions")
+  participants Participant[]
+
+  @@index([meetingDate])
+  @@index([submissionStatus])
+>>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
   @@map("meetings")
 }
 
@@ -312,10 +374,21 @@ model Participant {
   email              String?
   attendanceCategory String?
   roleInMeeting      String?
+<<<<<<< HEAD
 
   meeting Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
 
   @@index([meetingId])
+=======
+  submissionId       String?
+  remarks            String?
+
+  meeting    Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  submission Intake? @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  @@index([meetingId])
+  @@index([submissionId])
+>>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
   @@index([name])
   @@index([mobile])
   @@map("participants")
@@ -372,3 +445,39 @@ model ImportBatch {
   @@index([uploadedById, createdAt])
   @@map("import_batches")
 }
+<<<<<<< HEAD
+=======
+
+enum MeetingStatus {
+  DRAFT
+  OPEN
+  CLOSED
+  CANCELLED
+}
+
+/// Several files can back one submission (PDF + image + sheet ...).
+model SubmissionFile {
+  id        String   @id @default(uuid())
+  intakeId  String
+  fileKey   String
+  fileName  String
+  mimeType  String
+  fileSize  Int
+  fileHash  String
+  createdAt DateTime @default(now())
+
+  intake Intake @relation(fields: [intakeId], references: [id], onDelete: Cascade)
+
+  @@index([intakeId])
+  @@index([fileHash])
+  @@map("submission_files")
+}
+
+/// Atomic per-year counter behind MTG-YYYY-NNNN.
+model MeetingCounter {
+  year Int @id
+  last Int
+
+  @@map("meeting_counters")
+}
+>>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237

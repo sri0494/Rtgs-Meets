@@ -26,7 +26,11 @@ export default function Access(): JSX.Element {
   const { user } = useAuth();
   const [q, setQ] = useState('');
   const [empId, setEmpId] = useState('');
+<<<<<<< HEAD
   const list = useFetch<{ items: Emp[] }>(`/employees${qs({ q, pageSize: 20, role: 'EMPLOYEE' })}`);
+=======
+  const list = useFetch<{ items: Emp[] }>(`/employees${qs({ q, pageSize: 20 })}`);
+>>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
   const perms = useFetch<{ permissions: Perm[] }>('/permissions');
   const detail = useFetch<Detail>(empId ? `/employees/${empId}/permissions` : null);
   const [rows, setRows] = useState<Record<string, Row>>({});

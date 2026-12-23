@@ -21,6 +21,7 @@ services:
         sync: false
       - key: APP_URL
         sync: false
+<<<<<<< HEAD
       - key: SMTP_HOST
         sync: false
       - key: SMTP_PORT
@@ -31,6 +32,16 @@ services:
         sync: false
       - key: SMTP_FROM
         sync: false
+=======
+      - key: FRONTEND_URL
+        sync: false
+      - key: BREVO_API_KEY
+        sync: false
+      - key: BREVO_SENDER_EMAIL
+        sync: false
+      - key: BREVO_SENDER_NAME
+        value: RTGS Meeting Intelligence
+>>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
       - key: S3_ENDPOINT
         sync: false
       - key: S3_REGION

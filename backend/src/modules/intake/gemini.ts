@@ -63,6 +63,7 @@ async function toParts(src: Source): Promise<unknown[]> {
   return [...parts, { inlineData: { mimeType: src.mime, data: src.data.toString('base64') } }];
 }
 
+<<<<<<< HEAD
 /**
  * Models are tried in order. GEMINI_MODEL may hold a comma-separated list; current Flash models are appended as
  * fallbacks because Google retires old model names (gemini-2.5-flash is deprecated) and answers 404/5xx for them.
@@ -129,6 +130,32 @@ export async function extractAttendees(src: Source): Promise<Attendee[]> {
     throw new AppError(502, 'AI_UNAVAILABLE', `The AI service is not responding (${detail}). Try again shortly.`);
   }
 
+=======
+export async function extractAttendees(src: Source): Promise<Attendee[]> {
+  if (!env.GEMINI_API_KEY) throw new AppError(503, 'AI_NOT_CONFIGURED', 'AI extraction is not configured on the server (GEMINI_API_KEY).');
+  const parts = await toParts(src);
+
+  let res: Response;
+  try {
+    res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(env.GEMINI_MODEL)}:generateContent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
+      body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: RESPONSE_SCHEMA } }),
+      signal: AbortSignal.timeout(120_000),
+    });
+  } catch {
+    throw new AppError(502, 'AI_UNREACHABLE', 'The AI service could not be reached or timed out. Try again.');
+  }
+  if (!res.ok) {
+    logger.error({ status: res.status }, 'Gemini request failed');
+    if (res.status === 400) throw new AppError(502, 'AI_REJECTED', 'The AI service could not read this document (it may be corrupt, password-protected or too large).');
+    if (res.status === 401 || res.status === 403) throw new AppError(502, 'AI_AUTH', 'The AI service rejected the API key. Check GEMINI_API_KEY.');
+    if (res.status === 429) throw new AppError(502, 'AI_RATE_LIMIT', 'The AI quota is exhausted or the service is busy. Try again in a minute.');
+    throw new AppError(502, 'AI_UNAVAILABLE', 'The AI service is temporarily unavailable. Try again later.');
+  }
+
+  const data = (await res.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[]; promptFeedback?: { blockReason?: string } };
+>>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
   if (data.promptFeedback?.blockReason) throw new AppError(422, 'AI_BLOCKED', 'The AI service declined to process this document.');
   const raw = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('');
   if (!raw) throw new AppError(502, 'AI_EMPTY', 'The AI service returned no result. Try again.');

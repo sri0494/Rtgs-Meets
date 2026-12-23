@@ -1,8 +1,12 @@
 import { AuthTokenType, type Employee } from '@prisma/client';
 import { env } from '../../config/env';
 import { AppError } from '../../lib/errors';
+<<<<<<< HEAD
 import { logger } from '../../lib/logger';
 import { sendMail } from '../../lib/mailer';
+=======
+import { renderMail, sendMail, type SendResult } from '../../lib/mailer';
+>>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
 import { prisma } from '../../lib/prisma';
 import { createAuthToken } from '../auth/auth.service';
 
@@ -16,6 +20,7 @@ export function normalizeMobile(v: string): string {
   return d;
 }
 
+<<<<<<< HEAD
 export async function sendActivation(emp: Pick<Employee, 'id' | 'name' | 'email'>): Promise<void> {
   const raw = await createAuthToken(emp.id, AuthTokenType.ACTIVATION, 48 * 3600_000);
   void sendMail({
@@ -23,6 +28,17 @@ export async function sendActivation(emp: Pick<Employee, 'id' | 'name' | 'email'
     subject: 'RTGS: activate your account',
     text: `Hello ${emp.name},\n\nAn RTGS Meeting Intelligence account has been created for you.\nSet your password within 48 hours using this link:\n${env.APP_URL}/reset-password?token=${raw}&activate=1\n`,
   }).catch((err) => logger.error({ err, employeeId: emp.id }, 'Failed to send activation email'));
+=======
+/** Throws MailError when Brevo does not accept the message, so callers never claim success falsely. */
+export async function sendActivation(emp: Pick<Employee, 'id' | 'name' | 'email'>): Promise<SendResult> {
+  const raw = await createAuthToken(emp.id, AuthTokenType.ACTIVATION, 48 * 3600_000);
+  const m = renderMail({
+    heading: 'Activate your RTGS account',
+    lines: [`Hello ${emp.name},`, 'An RTGS Meeting Intelligence account has been created for you. Set your password within 48 hours to activate it.'],
+    action: { label: 'Set my password', url: `${env.webUrl}/reset-password?token=${raw}&activate=1` },
+  });
+  return sendMail({ to: emp.email, toName: emp.name, subject: 'RTGS: activate your account', ...m });
+>>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
 }
 
 export async function assertUnique(

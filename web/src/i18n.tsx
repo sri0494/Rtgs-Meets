@@ -10,6 +10,10 @@ const en = {
   requestCorrection: 'Request correction', status: 'Status', date: 'Date', loading: 'Loading…', noData: 'No records found.',
   total: 'Total', verified: 'Verified', pendingVerification: 'Pending verification', rejected: 'Rejected', today: 'Today',
   language: 'తెలుగు', next: 'Next', prev: 'Previous', download: 'Download', cancel: 'Cancel',
+<<<<<<< HEAD
+=======
+  submitList: 'Submit Attendee List', allSubmissions: 'All Submissions', pendingApproval: 'Pending Approval', newMeeting: 'Create Meeting', menu: 'Menu', close: 'Close',
+>>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
 };
 const te: typeof en = {
   appName: 'RTGS సమావేశ ఇంటెలిజెన్స్', org: 'రియల్ టైమ్ గవర్నెన్స్ సొసైటీ, ఆంధ్రప్రదేశ్ ప్రభుత్వం',
@@ -21,6 +25,10 @@ const te: typeof en = {
   requestCorrection: 'సవరణ కోరండి', status: 'స్థితి', date: 'తేదీ', loading: 'లోడ్ అవుతోంది…', noData: 'రికార్డులు లేవు.',
   total: 'మొత్తం', verified: 'ధృవీకరించినవి', pendingVerification: 'ధృవీకరణ పెండింగ్', rejected: 'తిరస్కరించినవి', today: 'ఈరోజు',
   language: 'English', next: 'తదుపరి', prev: 'మునుపటి', download: 'డౌన్‌లోడ్', cancel: 'రద్దు',
+<<<<<<< HEAD
+=======
+  submitList: 'హాజరీల జాబితా సమర్పించండి', allSubmissions: 'అన్ని సమర్పణలు', pendingApproval: 'ఆమోదం పెండింగ్', newMeeting: 'సమావేశాన్ని సృష్టించండి', menu: 'మెనూ', close: 'మూసివేయి',
+>>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
 };
 
 export type Key = keyof typeof en;

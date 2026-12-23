@@ -3,6 +3,10 @@ import ExcelJS from 'exceljs';
 import { Readable } from 'node:stream';
 import { z } from 'zod';
 import { AppError } from '../../lib/errors';
+<<<<<<< HEAD
+=======
+import { mailOutcome } from '../../lib/mailer';
+>>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
 import { prisma } from '../../lib/prisma';
 import type { AuthContext } from '../../lib/request';
 import { writeAudit } from '../audit/audit.service';
@@ -23,7 +27,11 @@ export interface ImportRecord {
   departmentId: string;
   email: string;
   mobile: string | null;
+<<<<<<< HEAD
   role: 'ADMIN' | 'EMPLOYEE';
+=======
+  role: 'ADMIN' | 'MANAGER' | 'EMPLOYEE';
+>>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
   status: 'ACTIVE' | 'INACTIVE';
 }
 export interface ValidatedRow extends RawRow {
@@ -36,7 +44,11 @@ export interface ImportContext {
   existingCodes: ReadonlySet<string>;
   existingEmails: ReadonlySet<string>;
   existingMobiles: ReadonlySet<string>;
+<<<<<<< HEAD
   allowedRoles: ReadonlyArray<'ADMIN' | 'EMPLOYEE'>;
+=======
+  allowedRoles: ReadonlyArray<'ADMIN' | 'MANAGER' | 'EMPLOYEE'>;
+>>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
 }
 
 const emailOk = (v: string): boolean => z.string().email().max(254).safeParse(v).success;
@@ -84,10 +96,18 @@ export function validateRows(rows: readonly RawRow[], ctx: ImportContext): Valid
     }
 
     const roleText = v['Role'].trim().toLowerCase();
+<<<<<<< HEAD
     let role: 'ADMIN' | 'EMPLOYEE' | null = null;
     if (roleText === '' || roleText === 'employee') role = 'EMPLOYEE';
     else if (roleText === 'admin' || roleText === 'administrator') role = 'ADMIN';
     else errors.push('Role must be Employee or Admin');
+=======
+    let role: 'ADMIN' | 'MANAGER' | 'EMPLOYEE' | null = null;
+    if (roleText === '' || roleText === 'employee') role = 'EMPLOYEE';
+    else if (roleText === 'admin' || roleText === 'administrator') role = 'ADMIN';
+    else if (roleText === 'manager') role = 'MANAGER';
+    else errors.push('Role must be Employee, Manager or Admin');
+>>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
     if (role && !ctx.allowedRoles.includes(role)) errors.push(`You are not allowed to import role ${role}`);
 
     const statusText = v['Status'].trim().toLowerCase();
@@ -156,7 +176,11 @@ async function buildContext(actor: AuthContext, rows: readonly RawRow[]): Promis
     existingCodes: new Set(existing.map((e) => e.employeeCode.toLowerCase())),
     existingEmails: new Set(existing.map((e) => e.email)),
     existingMobiles: new Set(existing.flatMap((e) => (e.mobile ? [e.mobile] : []))),
+<<<<<<< HEAD
     allowedRoles: actor.role === 'SUPER_ADMIN' ? ['ADMIN', 'EMPLOYEE'] : ['EMPLOYEE'],
+=======
+    allowedRoles: actor.role === 'SUPER_ADMIN' ? ['ADMIN', 'MANAGER', 'EMPLOYEE'] : ['MANAGER', 'EMPLOYEE'],
+>>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
   };
 }
 
@@ -166,6 +190,10 @@ export interface ImportResult {
   valid: number;
   invalid: number;
   imported: number;
+<<<<<<< HEAD
+=======
+  emailFailures?: number;
+>>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
   rows: ValidatedRow[];
 }
 
@@ -200,9 +228,15 @@ export async function runImport(
           email: rec.email,
           username: rec.email,
           mobile: rec.mobile,
+<<<<<<< HEAD
           role: rec.role === 'ADMIN' ? Role.ADMIN : Role.EMPLOYEE,
           status: rec.status === 'ACTIVE' ? AccountStatus.PENDING_ACTIVATION : AccountStatus.INACTIVE,
           reportsToId: actor.role === 'ADMIN' ? actor.id : null,
+=======
+          role: rec.role === 'ADMIN' ? Role.ADMIN : rec.role === 'MANAGER' ? Role.MANAGER : Role.EMPLOYEE,
+          status: rec.status === 'ACTIVE' ? AccountStatus.PENDING_ACTIVATION : AccountStatus.INACTIVE,
+          reportsToId: null,
+>>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
         };
       }),
       select: { id: true, name: true, email: true, status: true },
@@ -221,6 +255,15 @@ export async function runImport(
     return { created, batchId: batch.id };
   });
 
+<<<<<<< HEAD
   for (const e of created) if (e.status === AccountStatus.PENDING_ACTIVATION) await sendActivation(e);
   return { ...base, batchId, imported: created.length };
+=======
+  let emailFailures = 0;
+  for (const e of created) {
+    if (e.status !== AccountStatus.PENDING_ACTIVATION) continue;
+    if (!(await mailOutcome(() => sendActivation(e))).sent) emailFailures++;
+  }
+  return { ...base, batchId, imported: created.length, emailFailures };
+>>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
 }
