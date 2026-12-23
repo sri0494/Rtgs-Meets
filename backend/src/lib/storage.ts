@@ -2,10 +2,7 @@ import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3
 import { Readable } from 'node:stream';
 import { env } from '../config/env';
 import { AppError } from './errors';
-<<<<<<< HEAD
-=======
 import { logger } from './logger';
->>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
 
 let client: S3Client | undefined;
 
@@ -22,11 +19,6 @@ function s3(): { client: S3Client; bucket: string } {
   return { client, bucket: env.S3_BUCKET };
 }
 
-<<<<<<< HEAD
-export async function putObject(key: string, body: Buffer, contentType: string): Promise<void> {
-  const { client: c, bucket } = s3();
-  await c.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: body, ContentType: contentType }));
-=======
 const STORAGE_HINTS: Record<string, string> = {
   NoSuchBucket: 'the bucket does not exist (check S3_BUCKET)',
   InvalidAccessKeyId: 'the access key is invalid (check S3_ACCESS_KEY_ID)',
@@ -50,21 +42,16 @@ export async function putObject(key: string, body: Buffer, contentType: string):
   } catch (err) {
     throw storageError(err, 'put');
   }
->>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
 }
 
 export async function getObjectStream(key: string): Promise<{ stream: Readable; contentType?: string; contentLength?: number }> {
   const { client: c, bucket } = s3();
-<<<<<<< HEAD
-  const out = await c.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
-=======
   let out;
   try {
     out = await c.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
   } catch (err) {
     throw storageError(err, 'get');
   }
->>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
   if (!(out.Body instanceof Readable)) throw new AppError(502, 'STORAGE_ERROR', 'Could not read the stored file.');
   return { stream: out.Body, contentType: out.ContentType, contentLength: out.ContentLength };
 }

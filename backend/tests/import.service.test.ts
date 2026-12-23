@@ -27,10 +27,6 @@ describe('validateRows', () => {
   it('rejects unknown department, bad mobile, bad email and disallowed role', () => {
     const [r] = validateRows([row(1, { Department: 'Nowhere', Mobile: '12345', Email: 'nope', Role: 'Admin' })], ctx);
     expect(r?.record).toBeNull();
-<<<<<<< HEAD
-    expect(r?.errors.join('|')).toMatch(/Unknown department.*valid 10-digit.*invalid.*not allowed/);
-=======
     expect(r?.errors.join('|')).toMatch(/Unknown department.*Email is invalid.*valid 10-digit.*not allowed/);
->>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
   });
 });

@@ -54,12 +54,8 @@ export async function detectSimilar(intakeId: string): Promise<number> {
       organizer: c.organizer,
       attendees: c.participants.map((p) => p.name),
     });
-<<<<<<< HEAD
-    if (score < SIMILARITY_THRESHOLD) continue;
-=======
     // Meetings created directly (not from a submission) have no intakeId to link to.
     if (!c.intakeId || score < SIMILARITY_THRESHOLD) continue;
->>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
     await prisma.duplicateRecord.upsert({
       where: { intakeId_matchedIntakeId: { intakeId, matchedIntakeId: c.intakeId } },
       create: { intakeId, matchedIntakeId: c.intakeId, kind: DuplicateKind.SIMILAR, score },

@@ -2,11 +2,7 @@ import { AccountStatus, AuthTokenType, type Employee } from '@prisma/client';
 import { env } from '../../config/env';
 import { AppError } from '../../lib/errors';
 import { logger } from '../../lib/logger';
-<<<<<<< HEAD
-import { sendMail } from '../../lib/mailer';
-=======
 import { renderMail, sendMail, type SendResult } from '../../lib/mailer';
->>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
 import { dummyHash, hashPassword, verifyPassword } from '../../lib/password';
 import { prisma } from '../../lib/prisma';
 import { randomToken, sha256, signAccessToken } from '../../lib/tokens';
@@ -15,11 +11,7 @@ import { getEffectivePermissions } from '../permissions/permission.service';
 
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCK_MINUTES = 15;
-<<<<<<< HEAD
-const RESET_TTL_MS = 60 * 60 * 1000;
-=======
 const RESET_TTL_MS = 15 * 60 * 1000;
->>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
 const day = 24 * 60 * 60 * 1000;
 
 export interface Ctx {
@@ -170,15 +162,9 @@ export async function logout(refreshToken: string | undefined, ctx: Ctx): Promis
   await writeAudit(prisma, { actor: session.employee, action: 'LOGOUT', entity: 'Employee', entityId: session.employee.id, ip: ctx.ip });
 }
 
-<<<<<<< HEAD
-export async function getMe(employeeId: string): Promise<{ user: PublicUser; permissions: Awaited<ReturnType<typeof getEffectivePermissions>> }> {
-  const emp = await prisma.employee.findUniqueOrThrow({ where: { id: employeeId } });
-  return { user: toPublic(emp), permissions: await getEffectivePermissions(emp) };
-=======
 export async function getMe(employeeId: string): Promise<{ user: PublicUser & { departmentName: string }; permissions: Awaited<ReturnType<typeof getEffectivePermissions>> }> {
   const emp = await prisma.employee.findUniqueOrThrow({ where: { id: employeeId }, include: { department: { select: { name: true } } } });
   return { user: { ...toPublic(emp), departmentName: emp.department.name }, permissions: await getEffectivePermissions(emp) };
->>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
 }
 
 /** Creates a one-time token (hash stored, raw value only ever emailed). Reused by Phase 2 for activation links. */
@@ -191,23 +177,6 @@ export async function createAuthToken(employeeId: string, type: AuthTokenType, t
   return raw;
 }
 
-<<<<<<< HEAD
-/** Always resolves without revealing whether the email is registered. */
-export async function requestPasswordReset(emailInput: string, ctx: Ctx): Promise<void> {
-  const email = emailInput.trim().toLowerCase();
-  const emp = await prisma.employee.findUnique({ where: { email } });
-  if (!emp || emp.status === AccountStatus.INACTIVE) return;
-
-  const raw = await createAuthToken(emp.id, AuthTokenType.PASSWORD_RESET, RESET_TTL_MS);
-  await writeAudit(prisma, { actor: { id: emp.id, name: emp.name }, action: 'PASSWORD_RESET_REQUESTED', entity: 'Employee', entityId: emp.id, ip: ctx.ip });
-
-  // Not awaited: keeps response time identical for registered and unregistered emails.
-  void sendMail({
-    to: emp.email,
-    subject: 'RTGS: reset your password',
-    text: `Hello ${emp.name},\n\nUse this link within 1 hour to set a new password:\n${env.APP_URL}/reset-password?token=${raw}\n\nIf you did not request this, ignore this email.`,
-  }).catch((err) => logger.error({ err, employeeId: emp.id }, 'Failed to send reset email'));
-=======
 const notice = (emp: Pick<Employee, 'name' | 'email'>, subject: string, heading: string, lines: string[]): Promise<SendResult> =>
   sendMail({ to: emp.email, toName: emp.name, subject, ...renderMail({ heading, lines }) });
 
@@ -231,42 +200,10 @@ export async function requestPasswordReset(emailInput: string, ctx: Ctx): Promis
   void sendPasswordReset(emp, ctx.ip).catch((err: unknown) =>
     logger.error({ employeeId: emp.id, kind: err instanceof Error && 'kind' in err ? (err as { kind: string }).kind : 'unknown' }, 'Password reset email was not sent'),
   );
->>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
 }
 
 /** Handles both password reset and first-time account activation. */
 export async function completePasswordSetup(token: string, newPassword: string, ctx: Ctx): Promise<void> {
-<<<<<<< HEAD
-  const bad = new AppError(400, 'INVALID_TOKEN', 'This link is invalid or has expired. Request a new one.');
-  const record = await prisma.authToken.findUnique({ where: { tokenHash: sha256(token) }, include: { employee: true } });
-  if (!record || record.usedAt || record.expiresAt <= new Date()) throw bad;
-
-  const passwordHash = await hashPassword(newPassword);
-  const wasPending = record.employee.status === AccountStatus.PENDING_ACTIVATION;
-
-  await prisma.$transaction(async (tx) => {
-    const claimed = await tx.authToken.updateMany({ where: { id: record.id, usedAt: null }, data: { usedAt: new Date() } });
-    if (claimed.count !== 1) throw bad;
-    await tx.employee.update({
-      where: { id: record.employeeId },
-      data: {
-        passwordHash,
-        status: wasPending ? AccountStatus.ACTIVE : record.employee.status,
-        tokenVersion: { increment: 1 },
-        failedLoginCount: 0,
-        lockedUntil: null,
-      },
-    });
-    await tx.refreshSession.updateMany({ where: { employeeId: record.employeeId, revokedAt: null }, data: { revokedAt: new Date() } });
-    await writeAudit(tx, {
-      actor: { id: record.employee.id, name: record.employee.name },
-      action: wasPending ? 'ACCOUNT_ACTIVATED' : 'PASSWORD_RESET_COMPLETED',
-      entity: 'Employee',
-      entityId: record.employeeId,
-      ip: ctx.ip,
-    });
-  });
-=======
   const record = await prisma.authToken.findUnique({ where: { tokenHash: sha256(token) }, include: { employee: true } });
   if (!record) throw new AppError(400, 'INVALID_TOKEN', 'This link is not valid. Request a new one.');
   if (record.usedAt) throw new AppError(400, 'TOKEN_USED', 'This link has already been used. Request a new one if you still need to reset your password.');
@@ -290,7 +227,6 @@ export async function completePasswordSetup(token: string, newPassword: string, 
       logger.error({ employeeId: record.employeeId, err: err instanceof Error ? err.name : 'unknown' }, 'Password-changed notice not sent'),
     );
   }
->>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
 }
 
 export async function changePassword(employeeId: string, currentPassword: string, newPassword: string, ctx: Ctx): Promise<void> {
@@ -304,8 +240,5 @@ export async function changePassword(employeeId: string, currentPassword: string
     await tx.refreshSession.updateMany({ where: { employeeId: emp.id, revokedAt: null }, data: { revokedAt: new Date() } });
     await writeAudit(tx, { actor: { id: emp.id, name: emp.name }, action: 'PASSWORD_CHANGED', entity: 'Employee', entityId: emp.id, ip: ctx.ip });
   });
-<<<<<<< HEAD
-=======
   void notice(emp, 'RTGS: your password was changed', 'Your password was changed', ['If you did not make this change, contact your administrator immediately.']).catch(() => undefined);
->>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
 }

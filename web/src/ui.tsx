@@ -1,8 +1,4 @@
-<<<<<<< HEAD
-import type { ReactNode } from 'react';
-=======
 import { useEffect, useRef, type ReactNode } from 'react';
->>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
 
 export const fmtDate = (v: string | null | undefined): string =>
   v ? new Date(v).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '—';
@@ -31,17 +27,6 @@ export const Field = ({ label, children, hint }: { label: string; children: Reac
   </label>
 );
 
-<<<<<<< HEAD
-export const Table = ({ head, children, empty }: { head: string[]; children: ReactNode; empty?: boolean }): JSX.Element => (
-  <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-    <table className="min-w-full divide-y divide-slate-200">
-      <thead className="bg-slate-50"><tr>{head.map((h) => <th key={h} className="th">{h}</th>)}</tr></thead>
-      <tbody className="divide-y divide-slate-100">{children}</tbody>
-    </table>
-    {empty && <p className="p-6 text-center text-sm text-slate-500">No records found.</p>}
-  </div>
-);
-=======
 export function Table({ head, children, empty }: { head: string[]; children: ReactNode; empty?: boolean }): JSX.Element {
   const ref = useRef<HTMLTableElement>(null);
   // Label every cell with its column name so the mobile card layout (CSS .stack) stays readable.
@@ -58,7 +43,6 @@ export function Table({ head, children, empty }: { head: string[]; children: Rea
     </div>
   );
 }
->>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
 
 export const Pager = ({ page, pageSize, total, onChange }: { page: number; pageSize: number; total: number; onChange: (p: number) => void }): JSX.Element => {
   const pages = Math.max(1, Math.ceil(total / pageSize));
@@ -77,10 +61,6 @@ export const Pager = ({ page, pageSize, total, onChange }: { page: number; pageS
 export const PageTitle = ({ children, actions }: { children: ReactNode; actions?: ReactNode }): JSX.Element => (
   <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
     <h1 className="text-xl font-semibold text-brand-dark">{children}</h1>
-<<<<<<< HEAD
-    <div className="no-print flex gap-2">{actions}</div>
-=======
     <div className="no-print flex flex-wrap gap-2">{actions}</div>
->>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
   </div>
 );

@@ -19,8 +19,6 @@
   aside, .no-print { display: none !important; }
   main { padding: 0 !important; }
 }
-<<<<<<< HEAD
-=======
 
 /* Mobile: tables become labelled cards (labels are added by the Table component). */
 @media (max-width: 767px) {
@@ -30,4 +28,3 @@
   .stack td::before { content: attr(data-label); font-weight: 600; color: #64748b; text-align: left; flex-shrink: 0; }
   .btn { min-height: 2.5rem; }
 }
->>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237

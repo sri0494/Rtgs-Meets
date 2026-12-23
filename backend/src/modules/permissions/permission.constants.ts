@@ -12,9 +12,6 @@ export const PERMISSION_LABELS: Record<PermissionKey, { en: string; te: string }
   VIEW_OWN_SUBMISSIONS: { en: 'view your submissions', te: 'మీ సమర్పణలను చూడటం' },
   EDIT_SUBMISSIONS: { en: 'edit submissions', te: 'సమర్పణలను సవరించడం' },
   DOWNLOAD_REPORTS: { en: 'download reports', te: 'నివేదికలను డౌన్‌లోడ్ చేయడం' },
-<<<<<<< HEAD
-=======
   UPLOAD_SPREADSHEET: { en: 'upload Excel or CSV files', te: 'Excel లేదా CSV ఫైళ్లను అప్‌లోడ్ చేయడం' },
   APPROVE_SUBMISSIONS: { en: 'approve submissions', te: 'సమర్పణలను ఆమోదించడం' },
->>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
 };

@@ -78,8 +78,6 @@ export async function download(path: string): Promise<void> {
   URL.revokeObjectURL(url);
 }
 
-<<<<<<< HEAD
-=======
 /** Multipart upload with progress (fetch cannot report upload progress). */
 export function upload<T>(path: string, form: FormData, onProgress: (pct: number) => void): Promise<T> {
   const attempt = (): Promise<{ status: number; body: unknown }> =>
@@ -108,7 +106,6 @@ export function upload<T>(path: string, form: FormData, onProgress: (pct: number
   })();
 }
 
->>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
 export const qs = (o: Record<string, string | number | undefined | null>): string => {
   const p = new URLSearchParams();
   for (const [k, v] of Object.entries(o)) if (v !== undefined && v !== null && v !== '') p.set(k, String(v));

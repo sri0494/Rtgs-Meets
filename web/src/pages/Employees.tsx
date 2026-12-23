@@ -4,31 +4,20 @@ import { api, ApiError, download, qs, useFetch } from '../api';
 import { useAuth } from '../auth';
 import { Alert, Badge, Field, fmtDateTime, PageTitle, Pager, Table } from '../ui';
 
-<<<<<<< HEAD
-interface Emp { id: string; employeeCode: string; name: string; designation: string; email: string; mobile: string | null; role: string; status: string; loginEnabled: boolean; lastLoginAt: string | null; department: { name: string }; _count: { submissions: number } }
-interface Dept { id: string; name: string }
-interface Perm { key: string; label: { en: string } }
-interface ImportRow { rowNumber: number; values: Record<string, string>; errors: string[]; record: unknown }
-interface ImportRes { batchId?: string; total: number; valid: number; invalid: number; imported: number; rows: ImportRow[] }
-=======
 interface Emp { section: string | null; username: string; departmentId: string; reportsToId: string | null; reportsTo: { id: string; name: string } | null; id: string; employeeCode: string; name: string; designation: string; email: string; mobile: string | null; role: string; status: string; loginEnabled: boolean; lastLoginAt: string | null; department: { name: string }; _count: { submissions: number } }
 interface Dept { id: string; name: string }
 interface Perm { key: string; label: { en: string } }
 interface ImportRow { rowNumber: number; values: Record<string, string>; errors: string[]; record: unknown }
 interface ImportRes { emailFailures?: number; batchId?: string; total: number; valid: number; invalid: number; imported: number; rows: ImportRow[] }
->>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
 
 function List(): JSX.Element {
   const [q, setQ] = useState('');
   const [applied, setApplied] = useState('');
   const [page, setPage] = useState(1);
   const [msg, setMsg] = useState<string | null>(null);
-<<<<<<< HEAD
-=======
   const [editing, setEditing] = useState<Emp | null>(null);
   const { user } = useAuth();
   const canManage = (e: Emp): boolean => user?.role === 'SUPER_ADMIN' || e.role === 'EMPLOYEE' || e.role === 'MANAGER';
->>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
   const { data, reload, error } = useFetch<{ items: Emp[]; total: number; pageSize: number }>(`/employees${qs({ q: applied, page })}`);
 
   async function act(label: string, fn: () => Promise<unknown>): Promise<void> {
@@ -40,10 +29,7 @@ function List(): JSX.Element {
         <input className="input max-w-sm" placeholder="Search name, ID or email" value={q} onChange={(e) => setQ(e.target.value)} /><button className="btn-primary">Search</button>
       </form>
       {msg && <div className="mb-3"><Alert kind="info">{msg}</Alert></div>}{error && <Alert>{error}</Alert>}
-<<<<<<< HEAD
-=======
       {editing && <Edit key={editing.id} emp={editing} onClose={() => setEditing(null)} onSaved={(text) => { setEditing(null); setMsg(text); reload(); }} />}
->>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
       <Table head={['ID', 'Name', 'Department', 'Role', 'Status', 'Last login', 'Submissions', 'Actions']} empty={data?.items.length === 0}>
         {data?.items.map((e) => (
           <tr key={e.id}>
@@ -52,20 +38,14 @@ function List(): JSX.Element {
             <td className="td"><Badge value={e.status} />{!e.loginEnabled && <div className="text-xs text-red-700">login disabled</div>}</td>
             <td className="td">{fmtDateTime(e.lastLoginAt)}</td><td className="td">{e._count.submissions}</td>
             <td className="td space-x-1 whitespace-nowrap">
-<<<<<<< HEAD
-=======
               {canManage(e) && <button className="btn-ghost" onClick={() => { setMsg(null); setEditing(e); window.scrollTo({ top: 0 }); }}>Edit</button>}
->>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
               {e.status === 'INACTIVE'
                 ? <button className="btn-ghost" onClick={() => void act('Activated', () => api(`/employees/${e.id}/status`, { method: 'PATCH', json: { status: 'ACTIVE' } }))}>Activate</button>
                 : <button className="btn-ghost" onClick={() => { if (window.confirm(`Deactivate ${e.name}? They will be signed out immediately.`)) void act('Deactivated', () => api(`/employees/${e.id}/status`, { method: 'PATCH', json: { status: 'INACTIVE' } })); }}>Deactivate</button>}
               {e.status === 'PENDING_ACTIVATION'
                 ? <button className="btn-ghost" onClick={() => void act('Activation link sent', () => api(`/employees/${e.id}/resend-activation`, { method: 'POST' }))}>Resend link</button>
                 : <button className="btn-ghost" onClick={() => void act('Reset link sent', () => api(`/employees/${e.id}/reset-password`, { method: 'POST' }))}>Reset password</button>}
-<<<<<<< HEAD
-=======
               {canManage(e) && e.role !== 'SUPER_ADMIN' && <button className="btn-ghost text-red-700" onClick={() => { if (window.confirm(`Permanently delete ${e.name} (${e.employeeCode})? This cannot be undone.`)) void act('Employee deleted', () => api(`/employees/${e.id}`, { method: 'DELETE' })); }}>Delete</button>}
->>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
             </td>
           </tr>
         ))}
@@ -75,8 +55,6 @@ function List(): JSX.Element {
   );
 }
 
-<<<<<<< HEAD
-=======
 function Edit({ emp, onClose, onSaved }: { emp: Emp; onClose: () => void; onSaved: (text: string) => void }): JSX.Element {
   const { user } = useAuth();
   const depts = useFetch<{ items: Dept[] }>('/departments');
@@ -126,16 +104,11 @@ function Edit({ emp, onClose, onSaved }: { emp: Emp; onClose: () => void; onSave
   );
 }
 
->>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
 function Add(): JSX.Element {
   const { user } = useAuth();
   const depts = useFetch<{ items: Dept[] }>('/departments');
   const perms = useFetch<{ permissions: Perm[] }>('/permissions');
-<<<<<<< HEAD
-  const admins = useFetch<{ items: Emp[] }>(user?.role === 'SUPER_ADMIN' ? '/employees?role=ADMIN&pageSize=100' : null);
-=======
   const admins = useFetch<{ items: Emp[] }>('/employees?role=MANAGER&pageSize=100');
->>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
   const [f, setF] = useState({ employeeCode: '', name: '', designation: '', departmentId: '', section: '', email: '', mobile: '', username: '', role: 'EMPLOYEE', reportsToId: '' });
   const [sel, setSel] = useState<string[]>([]);
   const [res, setRes] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
@@ -144,13 +117,8 @@ function Add(): JSX.Element {
     e.preventDefault();
     try {
       const json = { ...f, section: f.section || undefined, mobile: f.mobile || undefined, username: f.username || undefined, reportsToId: f.reportsToId || null, permissions: sel };
-<<<<<<< HEAD
-      await api('/employees', { json });
-      setRes({ kind: 'ok', text: 'Employee created. An activation link has been emailed.' });
-=======
       const r = await api<{ email?: { sent: boolean; error?: string } }>('/employees', { json });
       setRes(r.email?.sent ? { kind: 'ok', text: 'Employee created. An activation link has been emailed.' } : { kind: 'error', text: `Employee created, but the activation email was NOT sent: ${r.email?.error ?? 'unknown error'} Use "Resend link" once email is working.` });
->>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
       setF({ ...f, employeeCode: '', name: '', designation: '', section: '', email: '', mobile: '', username: '' });
       setSel([]);
     } catch (x) { setRes({ kind: 'error', text: x instanceof ApiError ? x.message : 'Failed' }); }
@@ -167,17 +135,8 @@ function Add(): JSX.Element {
         <Field label="Official email"><input className="input" type="email" value={f.email} onChange={set('email')} required /></Field>
         <Field label="Mobile"><input className="input" value={f.mobile} onChange={set('mobile')} inputMode="tel" /></Field>
         <Field label="Username" hint="Defaults to the email address."><input className="input" value={f.username} onChange={set('username')} /></Field>
-<<<<<<< HEAD
-        {user?.role === 'SUPER_ADMIN' && (
-          <>
-            <Field label="Role"><select className="input" value={f.role} onChange={set('role')}><option>EMPLOYEE</option><option>ADMIN</option></select></Field>
-            <Field label="Reporting administrator"><select className="input" value={f.reportsToId} onChange={set('reportsToId')}><option value="">None</option>{admins.data?.items.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></Field>
-          </>
-        )}
-=======
         <Field label="Role"><select className="input" value={f.role} onChange={set('role')}><option value="EMPLOYEE">Employee</option><option value="MANAGER">Manager</option>{user?.role === 'SUPER_ADMIN' && <option value="ADMIN">Admin</option>}</select></Field>
         <Field label="Reporting manager"><select className="input" value={f.reportsToId} onChange={set('reportsToId')}><option value="">None</option>{admins.data?.items.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></Field>
->>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
       </div>
       <fieldset><legend className="mb-1 text-sm font-medium">Initial permissions (optional)</legend>
         <div className="grid gap-1 sm:grid-cols-2">{perms.data?.permissions.map((p) => <label key={p.key} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={sel.includes(p.key)} onChange={(e) => setSel(e.target.checked ? [...sel, p.key] : sel.filter((x) => x !== p.key))} />{p.label.en}</label>)}</div>
@@ -225,11 +184,7 @@ function Import(): JSX.Element {
       </div>
       {view && (
         <>
-<<<<<<< HEAD
-          <Alert kind={view.invalid ? 'info' : 'ok'}>{done ? `Imported ${done.imported} of ${done.total} rows. ` : ''}Total {view.total} · Valid {view.valid} · Invalid {view.invalid}
-=======
           <Alert kind={view.invalid ? 'info' : 'ok'}>{done ? `Imported ${done.imported} of ${done.total} rows. ${done.emailFailures ? `${done.emailFailures} activation email(s) could not be sent; use Resend link. ` : ''}` : ''}Total {view.total} · Valid {view.valid} · Invalid {view.invalid}
->>>>>>> 7828b662d7d35df1965861ad7d13fe1570ad8237
             {done?.batchId && done.invalid > 0 && <button className="ml-3 underline" onClick={() => void download(`/employees/import-errors?batchId=${done.batchId}`)}>Download error file</button>}</Alert>
           <Table head={['Row', 'Employee ID', 'Name', 'Department', 'Email', 'Mobile', 'Result']}>
             {view.rows.map((r) => (
