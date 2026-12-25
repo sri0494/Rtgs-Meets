@@ -18,16 +18,17 @@ export interface Mail {
 }
 export interface SendResult {
   delivered: boolean;
-  mode: 'brevo' | 'dev-log';
+  mode: 'resend' | 'dev-log';
+  id?: string;
 }
 
 const FRIENDLY: Record<MailErrorKind, string> = {
-  AUTH: 'The email service rejected the API key. Ask the administrator to check BREVO_API_KEY.',
-  SENDER: 'The sender address is not verified in Brevo. Ask the administrator to verify BREVO_SENDER_EMAIL.',
+  AUTH: 'The email service rejected the API key. Ask the administrator to check RESEND_API_KEY.',
+  SENDER: 'The sender domain is not verified in Resend (or the account is still in test mode). Verify the domain and use an address on it in MAIL_FROM.',
   RECIPIENT: 'The recipient email address was rejected as invalid.',
-  RATE_LIMIT: 'Too many emails were sent recently. Please try again in a few minutes.',
+  RATE_LIMIT: 'Too many emails were sent recently (or the daily limit was reached). Please try again in a few minutes.',
   NETWORK: 'The email service could not be reached. Please try again.',
-  CONFIG: 'Email is not configured on the server (BREVO_API_KEY and BREVO_SENDER_EMAIL).',
+  CONFIG: 'Email is not configured on the server (RESEND_API_KEY and MAIL_FROM).',
   UNKNOWN: 'The email could not be sent.',
 };
 export const describeMailError = (e: unknown): string => (e instanceof MailError ? FRIENDLY[e.kind] : FRIENDLY.UNKNOWN);
@@ -43,47 +44,79 @@ export function renderMail(o: { heading: string; lines: string[]; action?: { lab
   return { text, html };
 }
 
+// Resend's default limit is 2 requests/second per team. Keep every send at least 600 ms apart so bulk imports do not trip it.
+const MIN_GAP_MS = 600;
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+let chain: Promise<unknown> = Promise.resolve();
+let lastSentAt = 0;
+function throttled<T>(fn: () => Promise<T>): Promise<T> {
+  const run = chain.then(async () => {
+    const wait = lastSentAt + MIN_GAP_MS - Date.now();
+    if (wait > 0) await sleep(wait);
+    lastSentAt = Date.now();
+    return fn();
+  });
+  chain = run.catch(() => undefined);
+  return run;
+}
+
+interface ResendError { statusCode?: number; name?: string; message?: string }
+
+async function post(mail: Mail): Promise<Response> {
+  return fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      from: env.MAIL_FROM,
+      to: [mail.toName ? `${mail.toName.replace(/[<>",]/g, '')} <${mail.to}>` : mail.to],
+      subject: mail.subject,
+      html: mail.html,
+      text: mail.text,
+    }),
+    signal: AbortSignal.timeout(15_000),
+  });
+}
+
 /**
- * Sends through Brevo's transactional API (server-side only). Never reports success unless Brevo accepted the message.
- * Without BREVO_API_KEY outside production it only logs the message and returns delivered:false.
+ * Sends through Resend (server-side only). Reports success only when Resend returns a message id.
+ * Without RESEND_API_KEY outside production it only logs the message and returns delivered:false.
  */
 export async function sendMail(mail: Mail): Promise<SendResult> {
-  if (!env.BREVO_API_KEY) {
-    if (env.isProduction) throw new MailError('CONFIG', 'BREVO_API_KEY is not set');
-    logger.warn({ to: mail.to, subject: mail.subject, body: mail.text }, 'DEV MODE: BREVO_API_KEY not set, email NOT sent (logged only)');
+  if (!env.RESEND_API_KEY) {
+    if (env.isProduction) throw new MailError('CONFIG', 'RESEND_API_KEY is not set');
+    logger.warn({ to: mail.to, subject: mail.subject, body: mail.text }, 'DEV MODE: RESEND_API_KEY not set, email NOT sent (logged only)');
     return { delivered: false, mode: 'dev-log' };
   }
-  if (!env.BREVO_SENDER_EMAIL) throw new MailError('CONFIG', 'BREVO_SENDER_EMAIL is not set');
+  if (!env.MAIL_FROM) throw new MailError('CONFIG', 'MAIL_FROM is not set');
 
-  let res: Response;
-  try {
-    res = await fetch('https://api.brevo.com/v3/smtp/email', {
-      method: 'POST',
-      headers: { 'api-key': env.BREVO_API_KEY, 'content-type': 'application/json', accept: 'application/json' },
-      body: JSON.stringify({
-        sender: { email: env.BREVO_SENDER_EMAIL, name: env.BREVO_SENDER_NAME },
-        to: [{ email: mail.to, name: mail.toName }],
-        subject: mail.subject,
-        htmlContent: mail.html,
-        textContent: mail.text,
-      }),
-      signal: AbortSignal.timeout(15_000),
-    });
-  } catch {
-    logger.error('Brevo request failed: network error or timeout');
-    throw new MailError('NETWORK', 'network');
-  }
-  if (res.ok) return { delivered: true, mode: 'brevo' };
+  return throttled(async () => {
+    let res: Response;
+    try {
+      res = await post(mail);
+      if (res.status === 429) {
+        // One polite retry, honouring Retry-After when present.
+        const wait = Math.min(Number(res.headers.get('retry-after')) || 2, 10) * 1000;
+        await sleep(wait);
+        lastSentAt = Date.now();
+        res = await post(mail);
+      }
+    } catch {
+      logger.error('Resend request failed: network error or timeout');
+      throw new MailError('NETWORK', 'network');
+    }
 
-  const body = (await res.json().catch(() => null)) as { code?: string; message?: string } | null;
-  const text = `${body?.code ?? ''} ${body?.message ?? ''}`.toLowerCase();
-  logger.error({ status: res.status, brevoCode: body?.code, brevoMessage: body?.message }, 'Brevo rejected the email');
-  if (res.status === 401) throw new MailError('AUTH', 'invalid key');
-  if (res.status === 429) throw new MailError('RATE_LIMIT', 'rate limit');
-  if (text.includes('sender')) throw new MailError('SENDER', 'sender');
-  if (res.status === 403) throw new MailError('AUTH', 'forbidden');
-  if (text.includes('recipient') || text.includes('"to"') || text.includes('email address')) throw new MailError('RECIPIENT', 'recipient');
-  throw new MailError('UNKNOWN', `http ${res.status}`);
+    const body = (await res.json().catch(() => null)) as (ResendError & { id?: string }) | null;
+    if (res.ok && body?.id) return { delivered: true, mode: 'resend' as const, id: body.id };
+
+    const name = (body?.name ?? '').toLowerCase();
+    const message = (body?.message ?? '').toLowerCase();
+    logger.error({ status: res.status, resendName: body?.name, resendMessage: body?.message }, 'Resend rejected the email');
+    if (res.status === 401 || name.includes('api_key')) throw new MailError('AUTH', 'api key');
+    if (res.status === 429 || name.includes('rate_limit') || name.includes('quota')) throw new MailError('RATE_LIMIT', 'rate limit');
+    if (message.includes('not verified') || message.includes('testing emails') || name === 'invalid_from_address') throw new MailError('SENDER', 'sender domain');
+    if (res.status === 422 || name === 'validation_error') throw new MailError('RECIPIENT', 'validation');
+    throw new MailError('UNKNOWN', `http ${res.status}`);
+  });
 }
 
 /** For flows where the caller wants to report the result instead of throwing. */
