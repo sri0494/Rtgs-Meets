@@ -180,7 +180,7 @@ export async function createAuthToken(employeeId: string, type: AuthTokenType, t
 const notice = (emp: Pick<Employee, 'name' | 'email'>, subject: string, heading: string, lines: string[]): Promise<SendResult> =>
   sendMail({ to: emp.email, toName: emp.name, subject, ...renderMail({ heading, lines }) });
 
-/** Creates a single-use 15-minute token (only its hash is stored) and emails the link. Throws MailError if Brevo refuses. */
+/** Creates a single-use 15-minute token (only its hash is stored) and emails the link. Throws MailError if Resend refuses. */
 export async function sendPasswordReset(emp: Pick<Employee, 'id' | 'name' | 'email'>, ip?: string): Promise<SendResult> {
   const raw = await createAuthToken(emp.id, AuthTokenType.PASSWORD_RESET, RESET_TTL_MS);
   await writeAudit(prisma, { actor: { id: emp.id, name: emp.name }, action: 'PASSWORD_RESET_REQUESTED', entity: 'Employee', entityId: emp.id, ip });

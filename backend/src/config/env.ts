@@ -12,9 +12,9 @@ const schema = z.object({
   APP_URL: z.string().url(),
   FRONTEND_URL: z.string().url().optional(),
   TRUST_PROXY: z.coerce.number().int().min(0).default(1),
-  BREVO_API_KEY: z.string().optional(),
-  BREVO_SENDER_EMAIL: z.string().email().optional(),
-  BREVO_SENDER_NAME: z.string().default('RTGS Meeting Intelligence'),
+  RESEND_API_KEY: z.string().trim().min(1).optional(),
+  /** Sender, e.g. "RTGS <no-reply@your-verified-domain>". */
+  MAIL_FROM: z.string().trim().min(3).optional(),
   S3_ENDPOINT: z.string().url().optional(),
   S3_REGION: z.string().default('auto'),
   S3_BUCKET: z.string().optional(),

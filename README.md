@@ -37,17 +37,17 @@ Every rule is enforced in the API (middleware + row-level filters); hiding butto
 | `JWT_ACCESS_SECRET` | 32+ random characters |
 | `CORS_ORIGIN`, `APP_URL` | your Render URL |
 | `FRONTEND_URL` | optional; base URL used in emailed links (defaults to `APP_URL`) |
-| `BREVO_API_KEY`, `BREVO_SENDER_EMAIL`, `BREVO_SENDER_NAME` | email (see below) |
+| `RESEND_API_KEY`, `MAIL_FROM` | email (see below) |
 | `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION`, `S3_ENDPOINT`, `S3_FORCE_PATH_STYLE` | private file storage |
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | AI extraction |
 | `SEED_SUPERADMIN_*` | first Super Admin (created on boot if none exists; remove the password afterwards) |
 
 Never leave a variable present but empty; delete it instead.
 
-### Brevo
-1. Brevo > Senders, domains & dedicated IPs: add and **verify** the sender address you will use.
-2. Brevo > SMTP & API > API keys: create a key.
-3. Set `BREVO_API_KEY` and `BREVO_SENDER_EMAIL` (the verified address) on Render. The API key lives only on the server.
+### Resend
+1. Resend > Domains: add your domain and create the DNS records it shows.
+2. Resend > API Keys: create a key.
+3. Set `RESEND_API_KEY` and `MAIL_FROM` (an address on the verified domain) on Render.
 4. In development (no key) emails are only logged and the app says they were not sent.
 
 ## After deploying
