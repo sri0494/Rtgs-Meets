@@ -12,9 +12,10 @@ const schema = z.object({
   APP_URL: z.string().url(),
   FRONTEND_URL: z.string().url().optional(),
   TRUST_PROXY: z.coerce.number().int().min(0).default(1),
-  RESEND_API_KEY: z.string().trim().min(1).optional(),
-  /** Sender, e.g. "RTGS <no-reply@your-verified-domain>". */
-  MAIL_FROM: z.string().trim().min(3).optional(),
+  /** Google Apps Script web app that sends the emails (scripts/google-mail-relay.gs). */
+  MAIL_RELAY_URL: z.string().trim().url().startsWith('https://script.google.com/').optional(),
+  MAIL_RELAY_SECRET: z.string().min(32, 'MAIL_RELAY_SECRET must be at least 32 characters').optional(),
+  MAIL_FROM_NAME: z.string().default('RTGS Meeting Intelligence'),
   S3_ENDPOINT: z.string().url().optional(),
   S3_REGION: z.string().default('auto'),
   S3_BUCKET: z.string().optional(),

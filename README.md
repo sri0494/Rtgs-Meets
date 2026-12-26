@@ -37,18 +37,18 @@ Every rule is enforced in the API (middleware + row-level filters); hiding butto
 | `JWT_ACCESS_SECRET` | 32+ random characters |
 | `CORS_ORIGIN`, `APP_URL` | your Render URL |
 | `FRONTEND_URL` | optional; base URL used in emailed links (defaults to `APP_URL`) |
-| `RESEND_API_KEY`, `MAIL_FROM` | email (see below) |
+| `MAIL_RELAY_URL`, `MAIL_RELAY_SECRET` | email (see below) |
 | `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION`, `S3_ENDPOINT`, `S3_FORCE_PATH_STYLE` | private file storage |
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | AI extraction |
 | `SEED_SUPERADMIN_*` | first Super Admin (created on boot if none exists; remove the password afterwards) |
 
 Never leave a variable present but empty; delete it instead.
 
-### Resend
-1. Resend > Domains: add your domain and create the DNS records it shows.
-2. Resend > API Keys: create a key.
-3. Set `RESEND_API_KEY` and `MAIL_FROM` (an address on the verified domain) on Render.
-4. In development (no key) emails are only logged and the app says they were not sent.
+### Email (Google Apps Script relay)
+1. At script.google.com create a project and paste `scripts/google-mail-relay.gs`.
+2. Project Settings > Script properties: add `RELAY_SECRET` (32+ random characters).
+3. Run `authorize` once, then Deploy > New deployment > Web app (Execute as: Me, Who has access: Anyone).
+4. Set `MAIL_RELAY_URL` (the `/exec` URL) and `MAIL_RELAY_SECRET` on Render.
 
 ## After deploying
 - Create at least one **Manager** (Employee management > Add employee > Role: Manager) and assign employees to them (Reporting manager).

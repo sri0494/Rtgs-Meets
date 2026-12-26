@@ -18,17 +18,16 @@ export interface Mail {
 }
 export interface SendResult {
   delivered: boolean;
-  mode: 'resend' | 'dev-log';
-  id?: string;
+  mode: 'relay' | 'dev-log';
 }
 
 const FRIENDLY: Record<MailErrorKind, string> = {
-  AUTH: 'The email service rejected the API key. Ask the administrator to check RESEND_API_KEY.',
-  SENDER: 'The sender domain is not verified in Resend (or the account is still in test mode). Verify the domain and use an address on it in MAIL_FROM.',
+  AUTH: 'The email relay rejected the request. Check that MAIL_RELAY_SECRET matches RELAY_SECRET in the Apps Script.',
+  SENDER: 'The email relay could not send the message. Check the Apps Script execution log.',
   RECIPIENT: 'The recipient email address was rejected as invalid.',
-  RATE_LIMIT: 'Too many emails were sent recently (or the daily limit was reached). Please try again in a few minutes.',
-  NETWORK: 'The email service could not be reached. Please try again.',
-  CONFIG: 'Email is not configured on the server (RESEND_API_KEY and MAIL_FROM).',
+  RATE_LIMIT: "Google's daily email limit has been reached. Try again after 24 hours.",
+  NETWORK: 'The email relay could not be reached. Please try again.',
+  CONFIG: 'Email is not set up correctly. Check MAIL_RELAY_URL, MAIL_RELAY_SECRET and that the Apps Script access is "Anyone".',
   UNKNOWN: 'The email could not be sent.',
 };
 export const describeMailError = (e: unknown): string => (e instanceof MailError ? FRIENDLY[e.kind] : FRIENDLY.UNKNOWN);
@@ -44,79 +43,47 @@ export function renderMail(o: { heading: string; lines: string[]; action?: { lab
   return { text, html };
 }
 
-// Resend's default limit is 2 requests/second per team. Keep every send at least 600 ms apart so bulk imports do not trip it.
-const MIN_GAP_MS = 600;
-const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
-let chain: Promise<unknown> = Promise.resolve();
-let lastSentAt = 0;
-function throttled<T>(fn: () => Promise<T>): Promise<T> {
-  const run = chain.then(async () => {
-    const wait = lastSentAt + MIN_GAP_MS - Date.now();
-    if (wait > 0) await sleep(wait);
-    lastSentAt = Date.now();
-    return fn();
-  });
-  chain = run.catch(() => undefined);
-  return run;
-}
-
-interface ResendError { statusCode?: number; name?: string; message?: string }
-
-async function post(mail: Mail): Promise<Response> {
-  return fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      from: env.MAIL_FROM,
-      to: [mail.toName ? `${mail.toName.replace(/[<>",]/g, '')} <${mail.to}>` : mail.to],
-      subject: mail.subject,
-      html: mail.html,
-      text: mail.text,
-    }),
-    signal: AbortSignal.timeout(15_000),
-  });
-}
+const RELAY_ERRORS: Record<string, MailErrorKind> = { unauthorized: 'AUTH', invalid_recipient: 'RECIPIENT', quota: 'RATE_LIMIT', send_failed: 'SENDER' };
 
 /**
- * Sends through Resend (server-side only). Reports success only when Resend returns a message id.
- * Without RESEND_API_KEY outside production it only logs the message and returns delivered:false.
+ * Sends through the Google Apps Script relay (scripts/google-mail-relay.gs). Reports success only when the script confirms it.
+ * Not retried: a request that timed out may still have been sent.
+ * Without MAIL_RELAY_URL outside production it only logs the message and returns delivered:false.
  */
 export async function sendMail(mail: Mail): Promise<SendResult> {
-  if (!env.RESEND_API_KEY) {
-    if (env.isProduction) throw new MailError('CONFIG', 'RESEND_API_KEY is not set');
-    logger.warn({ to: mail.to, subject: mail.subject, body: mail.text }, 'DEV MODE: RESEND_API_KEY not set, email NOT sent (logged only)');
+  if (!env.MAIL_RELAY_URL || !env.MAIL_RELAY_SECRET) {
+    if (env.isProduction) throw new MailError('CONFIG', 'mail relay is not configured');
+    logger.warn({ to: mail.to, subject: mail.subject, body: mail.text }, 'DEV MODE: mail relay not set, email NOT sent (logged only)');
     return { delivered: false, mode: 'dev-log' };
   }
-  if (!env.MAIL_FROM) throw new MailError('CONFIG', 'MAIL_FROM is not set');
 
-  return throttled(async () => {
-    let res: Response;
-    try {
-      res = await post(mail);
-      if (res.status === 429) {
-        // One polite retry, honouring Retry-After when present.
-        const wait = Math.min(Number(res.headers.get('retry-after')) || 2, 10) * 1000;
-        await sleep(wait);
-        lastSentAt = Date.now();
-        res = await post(mail);
-      }
-    } catch {
-      logger.error('Resend request failed: network error or timeout');
-      throw new MailError('NETWORK', 'network');
-    }
+  let res: Response;
+  let raw: string;
+  try {
+    // Apps Script answers a POST with a redirect to the result; fetch follows it.
+    res = await fetch(env.MAIL_RELAY_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ secret: env.MAIL_RELAY_SECRET, fromName: env.MAIL_FROM_NAME, to: mail.to, subject: mail.subject, text: mail.text, html: mail.html }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    raw = await res.text();
+  } catch {
+    logger.error('Mail relay request failed: network error or timeout');
+    throw new MailError('NETWORK', 'network');
+  }
 
-    const body = (await res.json().catch(() => null)) as (ResendError & { id?: string }) | null;
-    if (res.ok && body?.id) return { delivered: true, mode: 'resend' as const, id: body.id };
+  let body: { ok?: boolean; error?: string } | null = null;
+  try {
+    body = JSON.parse(raw) as { ok?: boolean; error?: string };
+  } catch {
+    // An HTML page (sign-in or error) means the URL or the deployment access setting is wrong.
+  }
+  if (res.ok && body?.ok === true) return { delivered: true, mode: 'relay' };
 
-    const name = (body?.name ?? '').toLowerCase();
-    const message = (body?.message ?? '').toLowerCase();
-    logger.error({ status: res.status, resendName: body?.name, resendMessage: body?.message }, 'Resend rejected the email');
-    if (res.status === 401 || name.includes('api_key')) throw new MailError('AUTH', 'api key');
-    if (res.status === 429 || name.includes('rate_limit') || name.includes('quota')) throw new MailError('RATE_LIMIT', 'rate limit');
-    if (message.includes('not verified') || message.includes('testing emails') || name === 'invalid_from_address') throw new MailError('SENDER', 'sender domain');
-    if (res.status === 422 || name === 'validation_error') throw new MailError('RECIPIENT', 'validation');
-    throw new MailError('UNKNOWN', `http ${res.status}`);
-  });
+  logger.error({ status: res.status, relayError: body?.error }, 'Mail relay did not send the email');
+  if (!body) throw new MailError('CONFIG', `relay returned http ${res.status} without JSON`);
+  throw new MailError(RELAY_ERRORS[body.error ?? ''] ?? 'UNKNOWN', body.error ?? 'unknown');
 }
 
 /** For flows where the caller wants to report the result instead of throwing. */

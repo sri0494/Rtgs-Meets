@@ -15,7 +15,7 @@ export function normalizeMobile(v: string): string {
   return d;
 }
 
-/** Throws MailError when Resend does not accept the message, so callers never claim success falsely. */
+/** Throws MailError when the relay does not accept the message, so callers never claim success falsely. */
 export async function sendActivation(emp: Pick<Employee, 'id' | 'name' | 'email'>): Promise<SendResult> {
   const raw = await createAuthToken(emp.id, AuthTokenType.ACTIVATION, 48 * 3600_000);
   const m = renderMail({

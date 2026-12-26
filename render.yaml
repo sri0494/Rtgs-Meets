@@ -23,9 +23,9 @@ services:
         sync: false
       - key: FRONTEND_URL
         sync: false
-      - key: RESEND_API_KEY
+      - key: MAIL_RELAY_URL
         sync: false
-      - key: MAIL_FROM
+      - key: MAIL_RELAY_SECRET
         sync: false
       - key: S3_ENDPOINT
         sync: false
